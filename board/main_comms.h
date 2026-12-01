@@ -51,7 +51,11 @@ static int get_health_pkt(void *dat) {
   float temperature_encoded = (CLAMP(dts_get_temperature(), -40.0f, 214.5f) + 40.0f) + 0.5f;
   health->temperature_pkt = (uint8_t)temperature_encoded;
 
-  health->controls_allowed_sp_pkt = (uint8_t)(((controls_allowed || controls_allowed_lateral) ? 1U : 0U) | (controls_allowed ? 2U : 0U));
+  bool lateral_ready = controls_allowed || controls_allowed_lateral;
+  if ((current_safety_mode == SAFETY_LANDROVER) && landrover_rr2017) {
+    lateral_ready = landrover_rr_steering_ready();
+  }
+  health->controls_allowed_sp_pkt = (uint8_t)((lateral_ready ? 1U : 0U) | (controls_allowed ? 2U : 0U));
 
   return sizeof(*health);
 }
@@ -288,6 +292,8 @@ int comms_control_handler(ControlPacket_t *req, uint8_t *resp) {
         heartbeat_engaged = (req->param1 == 1U);
         if ((current_safety_mode == SAFETY_LANDROVER) && landrover_rr_mads) {
           landrover_rr_receive_heartbeat(req->param2 == 1U);
+        } else if ((current_safety_mode == SAFETY_LANDROVER) && landrover_rr_stock_heartbeat) {
+          landrover_rr_receive_heartbeat(heartbeat_engaged);
         } else {
           heartbeat_engaged_mads = (req->param2 == 1U);
         }
