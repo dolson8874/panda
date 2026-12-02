@@ -10,8 +10,8 @@ const uint32_t data_speeds[DATA_SPEEDS_ARRAY_SIZE] = {0U}; // No separate data s
 bool llcan_set_speed(CAN_TypeDef *CANx, uint32_t speed, bool loopback, bool silent) {
   bool ret = true;
 
-  // initialization mode
-  register_set(&(CANx->MCR), CAN_MCR_TTCM | CAN_MCR_INRQ, 0x180FFU);
+  // ES0372: STM32F413/423 requires TTCM to remain clear.
+  register_set(&(CANx->MCR), CAN_MCR_INRQ, 0x180FFU);
   uint32_t timeout_counter = 0U;
   while((CANx->MSR & CAN_MSR_INAK) != CAN_MSR_INAK){
     // Delay for about 1ms
@@ -51,7 +51,7 @@ bool llcan_set_speed(CAN_TypeDef *CANx, uint32_t speed, bool loopback, bool sile
     }
 
     // reset
-    register_set(&(CANx->MCR), CAN_MCR_TTCM | CAN_MCR_ABOM, 0x180FFU);
+    register_set(&(CANx->MCR), CAN_MCR_ABOM, 0x180FFU);
 
     timeout_counter = 0U;
     while(((CANx->MSR & CAN_MSR_INAK) == CAN_MSR_INAK)) {
