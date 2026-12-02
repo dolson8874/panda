@@ -30,6 +30,32 @@ void can_clear_send(CAN_TypeDef *CANx, uint8_t can_number) {
   llcan_clear_send(CANx);
 }
 
+static bool can_tx_suspended[PANDA_CAN_CNT];
+
+// Called inside a critical section from the TX and error paths.
+static bool can_tx_ready(CAN_TypeDef *CANx, uint8_t can_number, uint32_t esr, bool error_irq) {
+  const uint32_t rx_error_count = (esr & CAN_ESR_REC) >> CAN_ESR_REC_Pos;
+  const bool suspended = (esr & CAN_ESR_BOFF) != 0U || rx_error_count >= 128U;
+  // TX-only error-passive needs a fresh attempt to reduce TEC. Cancel failed
+  // attempts on the error IRQ, without blocking the next request.
+  const bool discard_failed_tx = error_irq && !suspended && (esr & CAN_ESR_EPVF) != 0U;
+  const bool was_suspended = can_tx_suspended[can_number];
+  can_tx_suspended[can_number] = suspended;
+
+  if (((suspended && !was_suspended) || discard_failed_tx) && ((CANx->TSR & CAN_TSR_TME0) == 0U)) {
+    can_clear_send(CANx, can_number);
+  }
+  if (suspended || was_suspended || discard_failed_tx) {
+    const uint8_t bus_number = BUS_NUM_FROM_CAN_NUM(can_number);
+    can_ring *queue = can_queues[bus_number];
+    if (queue->w_ptr != queue->r_ptr) {
+      can_health[can_number].total_tx_lost_cnt += queue->fifo_size - 1U - can_slots_empty(queue);
+      can_clear(queue);
+    }
+  }
+  return !suspended;
+}
+
 static void can_ack_rx_fifo_status(CAN_TypeDef *CANx, uint8_t can_number) {
   ENTER_CRITICAL();
   const uint32_t flags = CANx->RF0R & (CAN_RF0R_FOVR0 | CAN_RF0R_FULL0);
@@ -67,14 +93,17 @@ void update_can_health_pkt(uint8_t can_number, uint32_t ir_reg) {
     can_health[can_number].total_error_cnt += 1U;
 
     can_ack_rx_fifo_status(CANx, can_number);
-    can_clear_send(CANx, can_number);
+    (void)can_tx_ready(CANx, can_number, esr_reg, true);
+    CANx->MSR = CAN_MSR_ERRI;
   }
 }
 
 // ***************************** CAN *****************************
 // CANx_SCE IRQ Handler
 static void can_sce(uint8_t can_number) {
+  ENTER_CRITICAL();
   update_can_health_pkt(can_number, 1U);
+  EXIT_CRITICAL();
 }
 
 // CANx_TX IRQ Handler
@@ -88,6 +117,7 @@ void process_can(uint8_t can_number) {
 
     // check for empty mailbox
     CANPacket_t to_send = {0};
+    const bool tx_ready = can_tx_ready(CANx, can_number, CANx->ESR, false);
     const uint32_t tx_status = CANx->TSR;
     if ((tx_status & CAN_TSR_TME0) != 0U) {
       // add successfully transmitted message to my fifo
@@ -114,7 +144,7 @@ void process_can(uint8_t can_number) {
         CANx->TSR = CAN_TSR_RQCP0;
       }
 
-      if (can_pop(can_queues[bus_number], &to_send)) {
+      if (tx_ready && can_pop(can_queues[bus_number], &to_send)) {
         if (can_check_checksum(&to_send)) {
           can_health[can_number].total_tx_cnt += 1U;
           // only send if we have received a packet
