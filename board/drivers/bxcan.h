@@ -30,6 +30,18 @@ void can_clear_send(CAN_TypeDef *CANx, uint8_t can_number) {
   llcan_clear_send(CANx);
 }
 
+static void can_ack_rx_fifo_status(CAN_TypeDef *CANx, uint8_t can_number) {
+  ENTER_CRITICAL();
+  const uint32_t flags = CANx->RF0R & (CAN_RF0R_FOVR0 | CAN_RF0R_FULL0);
+  if ((flags & CAN_RF0R_FOVR0) != 0U) {
+    can_health[can_number].total_rx_lost_cnt += 1U;
+  }
+  if (flags != 0U) {
+    CANx->RF0R = flags;
+  }
+  EXIT_CRITICAL();
+}
+
 void update_can_health_pkt(uint8_t can_number, uint32_t ir_reg) {
   CAN_TypeDef *CANx = CANIF_FROM_CAN_NUM(can_number);
   uint32_t esr_reg = CANx->ESR;
@@ -54,11 +66,7 @@ void update_can_health_pkt(uint8_t can_number, uint32_t ir_reg) {
   if (ir_reg != 0U) {
     can_health[can_number].total_error_cnt += 1U;
 
-    // RX message lost due to FIFO overrun
-    if ((CANx->RF0R & (CAN_RF0R_FOVR0)) != 0U) {
-      can_health[can_number].total_rx_lost_cnt += 1U;
-      CANx->RF0R &= ~(CAN_RF0R_FOVR0);
-    }
+    can_ack_rx_fifo_status(CANx, can_number);
     can_clear_send(CANx, can_number);
   }
 }
@@ -80,14 +88,11 @@ void process_can(uint8_t can_number) {
 
     // check for empty mailbox
     CANPacket_t to_send = {0};
-    if ((CANx->TSR & (CAN_TSR_TERR0 | CAN_TSR_ALST0)) != 0U) { // last TX failed due to error arbitration lost
-      can_health[can_number].total_tx_lost_cnt += 1U;
-      CANx->TSR |= (CAN_TSR_TERR0 | CAN_TSR_ALST0);
-    }
-    if ((CANx->TSR & CAN_TSR_TME0) == CAN_TSR_TME0) {
+    const uint32_t tx_status = CANx->TSR;
+    if ((tx_status & CAN_TSR_TME0) != 0U) {
       // add successfully transmitted message to my fifo
-      if ((CANx->TSR & CAN_TSR_RQCP0) == CAN_TSR_RQCP0) {
-        if ((CANx->TSR & CAN_TSR_TXOK0) == CAN_TSR_TXOK0) {
+      if ((tx_status & CAN_TSR_RQCP0) != 0U) {
+        if ((tx_status & CAN_TSR_TXOK0) != 0U) {
           CANPacket_t to_push = {0};
           to_push.fd = 0U;
           to_push.returned = 1U;
@@ -101,11 +106,12 @@ void process_can(uint8_t can_number) {
           can_set_checksum(&to_push);
 
           rx_buffer_overflow += can_push(&can_rx_q, &to_push) ? 0U : 1U;
+        } else {
+          can_health[can_number].total_tx_lost_cnt += 1U;
         }
 
-        // clear interrupt
-        // careful, this can also be cleared by requesting a transmission
-        CANx->TSR |= CAN_TSR_RQCP0;
+        // Acknowledge only mailbox 0 after consuming its completion status.
+        CANx->TSR = CAN_TSR_RQCP0;
       }
 
       if (can_pop(can_queues[bus_number], &to_send)) {
@@ -136,6 +142,7 @@ void can_rx(uint8_t can_number) {
   CAN_TypeDef *CANx = CANIF_FROM_CAN_NUM(can_number);
   uint8_t bus_number = BUS_NUM_FROM_CAN_NUM(can_number);
 
+  can_ack_rx_fifo_status(CANx, can_number);
   while ((CANx->RF0R & CAN_RF0R_FMP0) != 0U) {
     can_health[can_number].total_rx_cnt += 1U;
 
@@ -178,9 +185,10 @@ void can_rx(uint8_t can_number) {
     led_set(LED_BLUE, true);
     rx_buffer_overflow += can_push(&can_rx_q, &to_push) ? 0U : 1U;
 
-    // next
-    CANx->RF0R |= CAN_RF0R_RFOM0;
+    // Release the message without clearing a pending overrun or full flag.
+    CANx->RF0R = CAN_RF0R_RFOM0;
   }
+  can_ack_rx_fifo_status(CANx, can_number);
 }
 
 static void CAN1_TX_IRQ_Handler(void) { process_can(0); }
