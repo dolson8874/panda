@@ -139,8 +139,8 @@ bool llcan_init(CAN_TypeDef *CANx) {
     // enable certain CAN interrupts
     register_set_bits(&(CANx->IER), CAN_IER_TMEIE | CAN_IER_FMPIE0 | CAN_IER_ERRIE | CAN_IER_LECIE | CAN_IER_BOFIE | CAN_IER_EPVIE | CAN_IER_EWGIE | CAN_IER_FOVIE0 | CAN_IER_FFIE0);
 
-    // clear overrun flag on init
-    CANx->RF0R &= ~(CAN_RF0R_FOVR0);
+    // Clear the FIFO status flags on init.
+    CANx->RF0R = CAN_RF0R_FOVR0 | CAN_RF0R_FULL0;
 
     llcan_irq_enable(CANx);
   }
@@ -148,6 +148,6 @@ bool llcan_init(CAN_TypeDef *CANx) {
 }
 
 void llcan_clear_send(CAN_TypeDef *CANx) {
-  CANx->TSR |= CAN_TSR_ABRQ0; // Abort message transmission on error interrupt
-  CANx->MSR |= CAN_MSR_ERRI; // Clear error interrupt
+  CANx->TSR = CAN_TSR_ABRQ0; // Abort message transmission on error interrupt
+  CANx->MSR = CAN_MSR_ERRI; // Clear error interrupt
 }
