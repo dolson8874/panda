@@ -55,6 +55,9 @@ static int get_health_pkt(void *dat) {
   if ((current_safety_mode == SAFETY_LANDROVER) && landrover_rr2017) {
     lateral_ready = landrover_rr_steering_ready();
   }
+  if ((current_safety_mode == SAFETY_LANDROVER) && landrover_defender_acc_linked) {
+    lateral_ready = landrover_defender_steering_ready();
+  }
   health->controls_allowed_sp_pkt = (uint8_t)((lateral_ready ? 1U : 0U) | (controls_allowed ? 2U : 0U));
 
   return sizeof(*health);
