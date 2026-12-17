@@ -30,6 +30,8 @@ struct board {
   const uint8_t led_pwm_channels[3]; // leave at 0 to disable PWM
   const bool has_spi;
   const bool has_fan;
+  // Relay pin readback requires a validated board circuit, including released levels.
+  const bool has_relay_readback;
   const uint16_t avdd_mV;
   const uint8_t fan_enable_cooldown_time;
   board_init init;

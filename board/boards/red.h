@@ -114,6 +114,7 @@ static harness_configuration red_harness_config = {
 };
 
 board board_red = {
+  .has_relay_readback = true,
   .set_bootkick = unused_set_bootkick,
   .harness_config = &red_harness_config,
   .has_spi = false,

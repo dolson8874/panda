@@ -108,6 +108,7 @@ static harness_configuration tres_harness_config = {
 };
 
 board board_tres = {
+  .has_relay_readback = true,
   .harness_config = &tres_harness_config,
   .has_spi = true,
   .has_fan = true,

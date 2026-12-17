@@ -125,6 +125,7 @@ board board_dos = {
   .harness_config = &dos_harness_config,
   .has_spi = false,
   .has_fan = true,
+  .has_relay_readback = false, // DOS open-drain released levels are not validated.
   .avdd_mV = 3300U,
   .fan_enable_cooldown_time = 3U,
   .init = dos_init,

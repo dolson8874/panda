@@ -111,6 +111,7 @@ static harness_configuration cuatro_harness_config = {
 };
 
 board board_cuatro = {
+  .has_relay_readback = true,
   .harness_config = &cuatro_harness_config,
   .has_spi = true,
   .has_fan = true,

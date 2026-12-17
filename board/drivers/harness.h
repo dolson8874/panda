@@ -134,19 +134,26 @@ void harness_tick(void) {
 
   // GPIO_SM_2: relay pins read back what is driven, one tick of slack for switching
   static uint32_t relay_mismatches = 0U;
-  const harness_configuration *cfg = current_board->harness_config;
-  bool mismatch = relay_pin_mismatch(cfg->GPIO_relay_SBU1, cfg->pin_relay_SBU1) ||
-                  relay_pin_mismatch(cfg->GPIO_relay_SBU2, cfg->pin_relay_SBU2);
-  #ifdef ALLOW_DEBUG
-  mismatch = mismatch || relay_readback_inject;
-  #endif
-  relay_mismatches = mismatch ? (relay_mismatches + 1U) : 0U;
-  if (relay_mismatches >= 2U) {
-    fault_occurred(FAULT_OUTPUT_READBACK);
+  if (current_board->has_relay_readback) {
+    const harness_configuration *cfg = current_board->harness_config;
+    bool mismatch = relay_pin_mismatch(cfg->GPIO_relay_SBU1, cfg->pin_relay_SBU1) ||
+                    relay_pin_mismatch(cfg->GPIO_relay_SBU2, cfg->pin_relay_SBU2);
+    #ifdef ALLOW_DEBUG
+    mismatch = mismatch || relay_readback_inject;
+    #endif
+    relay_mismatches = mismatch ? (relay_mismatches + 1U) : 0U;
+    if (relay_mismatches >= 2U) {
+      fault_occurred(FAULT_OUTPUT_READBACK);
+    }
+  } else {
+    relay_mismatches = 0U;
   }
 }
 
 void harness_init(void) {
+  if (!current_board->has_relay_readback) {
+    print("Relay pin readback not evaluated: board circuit unverified\n");
+  }
   // init OBD_SBUx_RELAY
   set_gpio_output_type(current_board->harness_config->GPIO_relay_SBU1, current_board->harness_config->pin_relay_SBU1, OUTPUT_TYPE_OPEN_DRAIN);
   set_gpio_output_type(current_board->harness_config->GPIO_relay_SBU2, current_board->harness_config->pin_relay_SBU2, OUTPUT_TYPE_OPEN_DRAIN);
