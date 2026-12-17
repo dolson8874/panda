@@ -47,6 +47,11 @@
 #include "board/utils.h"
 
 #include "board/drivers/registers.h"
+#ifndef BOOTSTUB
+  // The Cortex-M4 and M7 use the same ARMv7 MPU register interface.
+  #include "mpu_armv7.h"
+  #include "board/stm32h7/llmpu.h"
+#endif
 #include "board/drivers/interrupts.h"
 #include "board/drivers/gpio.h"
 #include "board/stm32f4/peripherals.h"

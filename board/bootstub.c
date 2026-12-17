@@ -15,17 +15,23 @@
 #include "board/crypto/sha.h"
 
 #include "board/obj/cert.h"
-#include "board/obj/gitversion.h"
 #include "board/flasher.h"
 
 // cppcheck-suppress unusedFunction ; used in headers not included in cppcheck
-void __initialize_hardware_early(void) {
+void initialize_hardware_early(void) {
   early_initialization();
+}
+
+// no CAN or safety mode in the bootstub
+void fault_safe_state(void) {
 }
 
 void fail(void) {
   soft_flasher_start();
 }
+
+// know where to sig check
+extern uint32_t app_start[];
 
 int main(void) {
   // Init interrupt table
@@ -42,9 +48,9 @@ int main(void) {
   }
 
   // validate length
-  int len = (int)_app_start[0];
+  int len = (int)app_start[0];
 #ifdef STM32F4
-  const int max_app_len = 0x08100000U - (uint32_t)_app_start - RSANUMBYTES;
+  const int max_app_len = 0x08100000U - (uint32_t)app_start - RSANUMBYTES;
 #else
   const int max_app_len = 0x1000000 - 0x4000 - 4 - RSANUMBYTES;
 #endif
@@ -52,23 +58,23 @@ int main(void) {
 
   // compute SHA hash
   uint8_t digest[SHA_DIGEST_SIZE];
-  SHA_hash(&_app_start[1], len-4, digest);
+  SHA_hash(&app_start[1], len-4, digest);
 
   // verify version, last bytes in the signed area
   uint32_t vers[2] = {0};
-  memcpy(&vers, ((void*)&_app_start[0]) + len - sizeof(vers), sizeof(vers));
+  memcpy(&vers, ((void*)&app_start[0]) + len - sizeof(vers), sizeof(vers));
   if (vers[0] != VERS_TAG || vers[1] < MIN_VERSION) {
     goto fail;
   }
 
   // verify RSA signature
-  if (RSA_verify(&release_rsa_key, ((void*)&_app_start[0]) + len, RSANUMBYTES, digest, SHA_DIGEST_SIZE)) {
+  if (RSA_verify(&release_rsa_key, ((void*)&app_start[0]) + len, RSANUMBYTES, digest, SHA_DIGEST_SIZE)) {
     goto good;
   }
 
   // allow debug if built from source
 #ifdef ALLOW_DEBUG
-  if (RSA_verify(&debug_rsa_key, ((void*)&_app_start[0]) + len, RSANUMBYTES, digest, SHA_DIGEST_SIZE)) {
+  if (RSA_verify(&debug_rsa_key, ((void*)&app_start[0]) + len, RSANUMBYTES, digest, SHA_DIGEST_SIZE)) {
     goto good;
   }
 #endif
@@ -79,6 +85,6 @@ fail:
   return 0;
 good:
   // jump to flash
-  ((void(*)(void)) _app_start[1])();
+  ((void(*)(void)) app_start[1])();
   return 0;
 }

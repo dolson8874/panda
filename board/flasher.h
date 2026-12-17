@@ -1,7 +1,8 @@
-#pragma once
+#ifndef BOARD_FLASHER_H
+#define BOARD_FLASHER_H
 
 // App start shared by the linker, signature verification and USB flashing.
-extern uint32_t _app_start[];
+extern uint32_t app_start[];
 
 // flasher state variables
 uint32_t *prog_ptr = NULL;
@@ -33,7 +34,7 @@ int comms_control_handler(ControlPacket_t *req, uint8_t *resp) {
       }
       led_set(LED_GREEN, 1);
       unlocked = true;
-      prog_ptr = _app_start;
+      prog_ptr = app_start;
       break;
     // **** 0xb2: erase sector
     case 0xb2:
@@ -81,9 +82,9 @@ int comms_control_handler(ControlPacket_t *req, uint8_t *resp) {
       break;
     // **** 0xd6: get version
     case 0xd6:
-      COMPILE_TIME_ASSERT(sizeof(gitversion) <= USBPACKET_MAX_SIZE);
-      memcpy(resp, gitversion, sizeof(gitversion));
-      resp_len = sizeof(gitversion) - 1U;
+      COMPILE_TIME_ASSERT(sizeof(GITVERSION) <= USBPACKET_MAX_SIZE);
+      memcpy(resp, GITVERSION, sizeof(GITVERSION));
+      resp_len = sizeof(GITVERSION) - 1U;
       break;
     // **** 0xd8: reset ST
     case 0xd8:
@@ -152,3 +153,5 @@ void soft_flasher_start(void) {
     delay(500000);
   }
 }
+
+#endif  // BOARD_FLASHER_H

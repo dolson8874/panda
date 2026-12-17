@@ -25,6 +25,8 @@ def health(tmp_path):
   body = source[start:end]
   native = tmp_path / 'health.c'
   native.write_text('''#include "opendbc/safety/tests/libsafety/safety.c"
+#define mpu_safety_open() ((void)0)
+#define mpu_safety_close() ((void)0)
 uint8_t defender_health_test(void) {
 struct { uint8_t controls_allowed_sp_pkt; } output;
 __typeof__(output) *health = &output;

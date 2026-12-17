@@ -35,7 +35,10 @@ ENTRY(Reset_Handler)
 /* Highest address of the user mode stack */
 enter_bootloader_mode = 0x2001FFFC;
 fault_cookie = 0x2001FFF8;
-_estack = 0x2001FFF8;    /* reserve both reset words above the stack */
+fault_cfsr = 0x2001FFF4;
+fault_addr = 0x2001FFF0;
+fault_pc = 0x2001FFEC;
+_estack = 0x2001FFE8;    /* reserve reset and fault words above the stack */
 _app_start = 0x08004000; /* Reserve Sector 0(16K) for bootloader */
 
 /* Generate a link error if heap and stack don't fit into RAM */
@@ -46,7 +49,7 @@ _Min_Stack_Size = 0x400; /* required amount of stack */
 MEMORY
 {
   FLASH (rx)      : ORIGIN = 0x08000000, LENGTH = 1024K
-  RAM (xrw)       : ORIGIN = 0x20000000, LENGTH = 0x1FFF8
+  RAM (xrw)       : ORIGIN = 0x20000000, LENGTH = 0x1FFE8
   RAM2 (xrw)      : ORIGIN = 0x20040000, LENGTH = 64K
   MEMORY_B1 (rx)  : ORIGIN = 0x60000000, LENGTH = 0K
 }
@@ -119,6 +122,16 @@ SECTIONS
   {
     . = ALIGN(4);
     _sdata = .;        /* create a global symbol at data start */
+    /* Redundant safety copies share a protected ARMv7 MPU region. */
+    . = ALIGN(2048);
+    safety_start = .;
+    *(.data.safety_a .bss.safety_a)
+    *(.data.safety_b .bss.safety_b)
+    *(.data.current_copy .bss.current_copy)
+    *(.data.safety_redundancy_fault .bss.safety_redundancy_fault)
+    ASSERT((. - safety_start) <= 2048, "safety state does not fit its MPU region");
+    . = ALIGN(2048);
+
     *(.data)           /* .data sections */
     *(.data*)          /* .data* sections */
 
@@ -148,6 +161,10 @@ SECTIONS
     . = ALIGN(4);
     PROVIDE ( end = . );
     PROVIDE ( _end = . );
+    . = ALIGN(512);
+    stack_guard = .;
+    . = . + 512;
+    stack_guard_end = .;
     . = . + _Min_Heap_Size;
     . = . + _Min_Stack_Size;
     . = ALIGN(4);
@@ -165,3 +182,6 @@ SECTIONS
 
   .ARM.attributes 0 : { *(.ARM.attributes) }
 }
+
+/* Common bootstub uses the same application base symbol on F4 and H7. */
+app_start = _app_start;
