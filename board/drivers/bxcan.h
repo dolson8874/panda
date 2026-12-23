@@ -210,7 +210,7 @@ bool can_init(uint8_t can_number) {
 
   if (can_number != 0xffU) {
     CAN_TypeDef *CANx = CANIF_FROM_CAN_NUM(can_number);
-    ret &= can_set_speed(can_number);
+    ret = can_set_speed(can_number);
     ret &= llcan_init(CANx);
     // in case there are queued up messages
     process_can(can_number);
