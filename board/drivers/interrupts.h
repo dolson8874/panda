@@ -52,6 +52,25 @@ void nvic_check(void) {
 }
 
 static bool check_interrupt_rate = false;
+static uint32_t interrupt_timer_windows = 0U;
+
+#if defined(STM32F4)
+// Identify the first CAN overrun per IRQ without changing the latched fault.
+// Reporting is bounded to once per IRQ per MCU boot; fault policy is unchanged.
+static bool can_irq_rate_reported[NUM_INTERRUPTS];
+
+static void report_can_irq_rate(IRQn_Type irq) {
+  uint32_t can_faults = FAULT_INTERRUPT_RATE_CAN_1 | FAULT_INTERRUPT_RATE_CAN_2 | FAULT_INTERRUPT_RATE_CAN_3;
+  if (((interrupts[irq].call_rate_fault & can_faults) != 0U) && !can_irq_rate_reported[irq]) {
+    can_irq_rate_reported[irq] = true;
+    print("CAN IRQ rate first: irq=0x"); puth((uint32_t)irq);
+    print(" fault=0x"); puth(interrupts[irq].call_rate_fault);
+    print(" count=0x"); puth(interrupts[irq].call_counter);
+    print(" limit=0x"); puth(interrupts[irq].max_call_rate);
+    print(" window=0x"); puth(interrupt_timer_windows); print("\n");
+  }
+}
+#endif
 
 static uint32_t idle_time = 0U;
 static uint32_t busy_time = 0U;
@@ -74,6 +93,9 @@ void handle_interrupt(IRQn_Type irq_type){
 
   // Check that the interrupts don't fire too often
   if (check_interrupt_rate && (interrupts[irq_type].call_counter > interrupts[irq_type].max_call_rate)) {
+#if defined(STM32F4)
+    report_can_irq_rate(irq_type);
+#endif
     fault_occurred(interrupts[irq_type].call_rate_fault);
   }
 
@@ -86,8 +108,6 @@ void handle_interrupt(IRQn_Type irq_type){
   }
   EXIT_CRITICAL();
 }
-
-static uint32_t interrupt_timer_windows = 0U;
 
 // Every second
 void interrupt_timer_handler(void) {
