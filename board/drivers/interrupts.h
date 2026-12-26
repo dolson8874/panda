@@ -89,6 +89,15 @@ void handle_interrupt(IRQn_Type irq_type){
   EXIT_CRITICAL();
 
   interrupts[irq_type].call_counter++;
+#if defined(STM32F4) && !defined(BOOTSTUB)
+  if (check_interrupt_rate && !can_irq_rate_reported[irq_type] &&
+      ((interrupts[irq_type].call_rate_fault & (FAULT_INTERRUPT_RATE_CAN_1 | FAULT_INTERRUPT_RATE_CAN_2 | FAULT_INTERRUPT_RATE_CAN_3)) != 0U) &&
+      (interrupts[irq_type].call_counter > interrupts[irq_type].max_call_rate)) {
+    // Save CAN registers before the handler can acknowledge the cause.
+    can_irq_snapshot_capture(irq_type, interrupts[irq_type].call_counter,
+                             interrupts[irq_type].max_call_rate, interrupt_timer_windows);
+  }
+#endif
   interrupts[irq_type].handler();
 
   // Check that the interrupts don't fire too often

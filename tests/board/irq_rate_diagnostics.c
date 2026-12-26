@@ -57,6 +57,11 @@ uint32_t get_ts_elapsed(uint32_t a, uint32_t b) { return a - b; }
 bool timer_check(timer_check_t *t, uint32_t *dt) { (void)t; (void)dt; return false; }
 void interrupt_timer_init(void) {}
 #include "board/sys/faults.h"
+#if defined(STM32F4) && !defined(BOOTSTUB)
+void can_irq_snapshot_capture(IRQn_Type irq, uint32_t count, uint32_t limit, uint32_t window) {
+  (void)irq; (void)window; assert(count > limit);
+}
+#endif
 #include "interrupts_under_test.h"
 static void handler(void) { handled++; }
 static void configure(unsigned irq, uint32_t fault, uint32_t maximum) {

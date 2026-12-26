@@ -88,6 +88,8 @@ static void __attribute__((noinline)) stack_guard_hit(void) {
 }
 #endif
 
+#include "board/can_irq_snapshot.h"
+
 int comms_control_handler(ControlPacket_t *req, uint8_t *resp) {
   unsigned int resp_len = 0;
   uint32_t time;
@@ -130,6 +132,34 @@ int comms_control_handler(ControlPacket_t *req, uint8_t *resp) {
         ++resp_len;
       }
       break;
+    // **** 0xb7: optional retained CAN IRQ snapshot (never clears records)
+    case CAN_IRQ_SNAPSHOT_REQUEST: {
+      COMPILE_TIME_ASSERT(sizeof(can_irq_snapshot_t) == 64U);
+      can_irq_snapshot_info_t info = {
+        .magic = CAN_IRQ_SNAPSHOT_MAGIC, .version = CAN_IRQ_SNAPSHOT_VERSION,
+        .record_size = sizeof(can_irq_snapshot_t), .capacity = 0U, .supported = 0U,
+      };
+#ifdef STM32F4
+      info.capacity = CAN_IRQ_SNAPSHOT_COUNT;
+      info.supported = 1U;
+#endif
+      if ((req->param1 == 0xffffU) && (req->param2 == 0U) && (req->length >= sizeof(info))) {
+        (void)memcpy(resp, &info, sizeof(info));
+        resp_len = sizeof(info);
+      }
+#ifdef STM32F4
+      else if ((req->param1 < CAN_IRQ_SNAPSHOT_COUNT) && (req->param2 == 0U) &&
+               (req->length >= sizeof(can_irq_snapshot_t))) {
+        ENTER_CRITICAL();
+        (void)memcpy(resp, &can_irq_snapshots[req->param1], sizeof(can_irq_snapshot_t));
+        EXIT_CRITICAL();
+        resp_len = sizeof(can_irq_snapshot_t);
+      }
+#endif
+      else {
+      }
+      break;
+    }
     // **** 0xc0: reset communications state
     case 0xc0:
       comms_can_reset();

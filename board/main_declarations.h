@@ -14,6 +14,10 @@ extern uint8_t hw_type;
 extern board *current_board;
 extern uint32_t uptime_cnt;
 extern uint16_t reset_flags;
+extern bool power_save_enabled;
+#if defined(STM32F4)
+void can_irq_snapshot_capture(IRQn_Type irq, uint32_t count, uint32_t limit, uint32_t window);
+#endif
 
 // heartbeat state
 extern uint32_t heartbeat_counter;

@@ -139,10 +139,16 @@ bool llcan_init(CAN_TypeDef *CANx) {
     // enable certain CAN interrupts
     register_set_bits(&(CANx->IER), CAN_IER_TMEIE | CAN_IER_FMPIE0 | CAN_IER_ERRIE | CAN_IER_LECIE | CAN_IER_BOFIE | CAN_IER_EPVIE | CAN_IER_EWGIE | CAN_IER_FOVIE0 | CAN_IER_FFIE0);
 
-    // clear overrun flag on init
-    CANx->RF0R &= ~(CAN_RF0R_FOVR0);
+    // FIFO status flags are write-one-to-clear. Do not release a queued frame.
+    CANx->RF0R = CAN_RF0R_FOVR0 | CAN_RF0R_FULL0;
 
-    llcan_irq_enable(CANx);
+    // Reinitialization must preserve the existing power-save IRQ policy.
+    bool main_can = (harness.status == HARNESS_STATUS_FLIPPED) ? (CANx == CAN3) : (CANx == CAN1);
+    if (power_save_enabled && !main_can) {
+      llcan_irq_disable(CANx);
+    } else {
+      llcan_irq_enable(CANx);
+    }
   }
   return ret;
 }

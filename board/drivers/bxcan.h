@@ -1,4 +1,5 @@
 #include "bxcan_declarations.h"
+#include "board/can_irq_snapshot.h"
 
 // IRQs: CAN1_TX, CAN1_RX0, CAN1_SCE
 //       CAN2_TX, CAN2_RX0, CAN2_SCE
@@ -10,6 +11,36 @@ uint8_t can_irq_number[PANDA_CAN_CNT][3] = {
   { CAN2_TX_IRQn, CAN2_RX0_IRQn, CAN2_SCE_IRQn },
   { CAN3_TX_IRQn, CAN3_RX0_IRQn, CAN3_SCE_IRQn },
 };
+
+static can_irq_snapshot_t can_irq_snapshots[CAN_IRQ_SNAPSHOT_COUNT];
+
+void can_irq_snapshot_capture(IRQn_Type irq, uint32_t count, uint32_t limit, uint32_t window) {
+  for (uint8_t can = 0U; can < PANDA_CAN_CNT; can++) {
+    for (uint8_t kind = 0U; kind < 3U; kind++) {
+      uint8_t index = (can * 3U) + kind;
+      if (((uint32_t)irq == can_irq_number[can][kind]) &&
+          ((can_irq_snapshots[index].flags & CAN_IRQ_SNAPSHOT_VALID) == 0U)) {
+        CAN_TypeDef *CANx = CANIF_FROM_CAN_NUM(can);
+        ENTER_CRITICAL();
+        can_irq_snapshot_t record = {
+          .magic = CAN_IRQ_SNAPSHOT_MAGIC, .version = CAN_IRQ_SNAPSHOT_VERSION,
+          .size = sizeof(can_irq_snapshot_t), .index = index,
+          .flags = (power_save_enabled ? CAN_IRQ_SNAPSHOT_POWER_SAVE : 0U) |
+                   ((harness.status == HARNESS_STATUS_FLIPPED) ? CAN_IRQ_SNAPSHOT_FLIPPED : 0U),
+          .irq = (uint32_t)irq, .count = count, .limit = limit, .window = window,
+          .uptime_s = uptime_cnt, .timer_us = microsecond_timer_get(),
+          .ier = CANx->IER, .rf0r = CANx->RF0R, .msr = CANx->MSR, .esr = CANx->ESR,
+          .nvic_enabled = (NVIC->ISER[(uint32_t)irq >> 5U] >> ((uint32_t)irq & 31U)) & 1U,
+          .nvic_pending = (NVIC->ISPR[(uint32_t)irq >> 5U] >> ((uint32_t)irq & 31U)) & 1U,
+          .fault = interrupts[irq].call_rate_fault, .can_number = can,
+        };
+        can_irq_snapshots[index] = record;
+        can_irq_snapshots[index].flags |= CAN_IRQ_SNAPSHOT_VALID;
+        EXIT_CRITICAL();
+      }
+    }
+  }
+}
 
 bool can_set_speed(uint8_t can_number) {
   bool ret = true;
@@ -28,6 +59,17 @@ bool can_set_speed(uint8_t can_number) {
 void can_clear_send(CAN_TypeDef *CANx, uint8_t can_number) {
   can_health[can_number].can_core_reset_cnt += 1U;
   llcan_clear_send(CANx);
+}
+
+static void can_ack_rx_status(uint8_t can_number) {
+  CAN_TypeDef *CANx = CANIF_FROM_CAN_NUM(can_number);
+  uint32_t status = CANx->RF0R & (CAN_RF0R_FOVR0 | CAN_RF0R_FULL0);
+  if ((status & CAN_RF0R_FOVR0) != 0U) {
+    // Count observed overrun events, not the unknown number of lost frames.
+    can_health[can_number].total_rx_lost_cnt += 1U;
+  }
+  // A read-modify-write could acknowledge an uncounted overrun or pop a frame.
+  CANx->RF0R = status;
 }
 
 void update_can_health_pkt(uint8_t can_number, uint32_t ir_reg) {
@@ -55,10 +97,7 @@ void update_can_health_pkt(uint8_t can_number, uint32_t ir_reg) {
     can_health[can_number].total_error_cnt += 1U;
 
     // RX message lost due to FIFO overrun
-    if ((CANx->RF0R & (CAN_RF0R_FOVR0)) != 0U) {
-      can_health[can_number].total_rx_lost_cnt += 1U;
-      CANx->RF0R &= ~(CAN_RF0R_FOVR0);
-    }
+    can_ack_rx_status(can_number);
     can_clear_send(CANx, can_number);
   }
 }
@@ -136,6 +175,8 @@ void can_rx(uint8_t can_number) {
   CAN_TypeDef *CANx = CANIF_FROM_CAN_NUM(can_number);
   uint8_t bus_number = BUS_NUM_FROM_CAN_NUM(can_number);
 
+  can_ack_rx_status(can_number);
+
   while ((CANx->RF0R & CAN_RF0R_FMP0) != 0U) {
     can_health[can_number].total_rx_cnt += 1U;
 
@@ -179,8 +220,10 @@ void can_rx(uint8_t can_number) {
     rx_buffer_overflow += can_push(&can_rx_q, &to_push) ? 0U : 1U;
 
     // next
-    CANx->RF0R |= CAN_RF0R_RFOM0;
+    CANx->RF0R = CAN_RF0R_RFOM0;
   }
+  // Handle FIFO-full/overrun IRQs even when no unread message remains.
+  can_ack_rx_status(can_number);
 }
 
 static void CAN1_TX_IRQ_Handler(void) { process_can(0); }
