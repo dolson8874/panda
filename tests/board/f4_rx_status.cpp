@@ -54,6 +54,9 @@ unsigned safety_rx_invalid=0,rx_buffer_overflow=0,can_rx_q=0,pushed=0;
 #define MIN(a,b) ((a)<(b)?(a):(b))
 #define WORD_TO_BYTE_ARRAY(a,b) do {(void)(a);(void)(b);}while(0)
 void can_set_checksum(CANPacket_t*){}
+// FIFO/MMIO behavior is tested here; real MPU tracking has its own native test.
+void mpu_safety_open(){}
+void mpu_safety_close(){}
 int safety_fwd_hook(unsigned,unsigned){return -1;}
 void can_send(CANPacket_t*,int,bool){}
 bool safety_rx_hook(CANPacket_t*){return true;}
