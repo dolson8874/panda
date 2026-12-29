@@ -79,6 +79,7 @@ defined in linker script */
 Reset_Handler:
   ldr   sp, =_estack       /* set stack pointer */
   bl initialize_hardware_early
+  bl ram_test_startup
 
 /* Copy the data segment initializers from flash to SRAM */
   movs  r1, #0
@@ -117,6 +118,14 @@ LoopFillZerobss:
   bx  lr
 .size  Reset_Handler, .-Reset_Handler
 
+/* the app links the real one from board/stm32h7/self_test.s, the bootstub doesn't test RAM */
+    .section  .text.ram_test_none,"ax",%progbits
+ram_test_none:
+  bx lr
+  .size  ram_test_none, .-ram_test_none
+  .weak  ram_test_startup
+  .thumb_set ram_test_startup, ram_test_none
+
 /**
  * @brief  This is the code that gets called when the processor receives an
  *         unexpected interrupt.  This simply enters an infinite loop, preserving
@@ -126,8 +135,7 @@ LoopFillZerobss:
 */
     .section  .text.Default_Handler,"ax",%progbits
 Default_Handler:
-Infinite_Loop:
-  b  Infinite_Loop
+  b  HardFault_Handler
   .size  Default_Handler, .-Default_Handler
 /******************************************************************************
 *

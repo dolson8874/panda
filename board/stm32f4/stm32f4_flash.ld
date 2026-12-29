@@ -32,26 +32,33 @@
 /* Entry Point */
 ENTRY(Reset_Handler)
 
-/* Highest address of the user mode stack */
+/* shared with the installed bootstub, can't move. RAM ends below it, RAM_HI starts above it */
 enter_bootloader_mode = 0x2001FFFC;
-fault_cookie = 0x2001FFF8;
-fault_cfsr = 0x2001FFF4;
-fault_addr = 0x2001FFF0;
-fault_pc = 0x2001FFEC;
-_estack = 0x2001FFE8;    /* reserve reset and fault words above the stack */
-_app_start = 0x08004000; /* Reserve Sector 0(16K) for bootloader */
+/* above every stack of the installed bootstub, which runs between a fault and the next boot */
+fault_cookie = 0x2004FFFC;
+fault_cfsr = 0x2004FFF8;
+fault_addr = 0x2004FFF4;
+fault_pc = 0x2004FFF0;
+self_test_cookie = 0x2004FFEC;
+_estack = 0x2004FFE0;
+app_start = 0x08004000; /* Reserve Sector 0(16K) for bootloader */
 
-/* Generate a link error if heap and stack don't fit into RAM */
-_Min_Heap_Size = 0;      /* required amount of heap  */
-_Min_Stack_Size = 0x400; /* required amount of stack */
+/* Generate a link error if the stack doesn't fit into RAM */
+_Min_Stack_Size = 0x2000;
+
+/* all of SRAM1 and SRAM2 at boot, at runtime without the cookies and the test's own backup */
+ram_boot_test_start = 0x20000000;
+ram_boot_test_end = 0x20050000;
+ram_start = ORIGIN(RAM);
+ram_end = ORIGIN(RAM) + LENGTH(RAM);
+ram_hi_end = _estack;
 
 /* Specify the memory areas */
 MEMORY
 {
   FLASH (rx)      : ORIGIN = 0x08000000, LENGTH = 1024K
-  RAM (xrw)       : ORIGIN = 0x20000000, LENGTH = 0x1FFE8
-  RAM2 (xrw)      : ORIGIN = 0x20040000, LENGTH = 64K
-  MEMORY_B1 (rx)  : ORIGIN = 0x60000000, LENGTH = 0K
+  RAM (xrw)       : ORIGIN = 0x20000000, LENGTH = 128K - 4
+  RAM_HI (xrw)    : ORIGIN = 0x20020000, LENGTH = 192K - 32
 }
 
 /* Define output sections */
@@ -115,21 +122,22 @@ SECTIONS
   } >FLASH
 
   /* used by the startup to initialize data */
-  _sidata = .;
+  _sidata = LOADADDR(.data);
 
   /* Initialized data sections goes into RAM, load LMA copy after code */
-  .data : AT ( _sidata )
+  .data :
   {
     . = ALIGN(4);
     _sdata = .;        /* create a global symbol at data start */
-    /* Redundant safety copies share a protected ARMv7 MPU region. */
+
+    /* safety state, one MPU region, see board/stm32h7/llmpu.h */
     . = ALIGN(2048);
     safety_start = .;
     *(.data.safety_a .bss.safety_a)
     *(.data.safety_b .bss.safety_b)
     *(.data.current_copy .bss.current_copy)
     *(.data.safety_redundancy_fault .bss.safety_redundancy_fault)
-    ASSERT((. - safety_start) <= 2048, "safety state does not fit its MPU region");
+    ASSERT((. - safety_start) <= 2048, "safety state doesn't fit its MPU region");
     . = ALIGN(2048);
 
     *(.data)           /* .data sections */
@@ -137,7 +145,7 @@ SECTIONS
 
     . = ALIGN(4);
     _edata = .;        /* define a global symbol at data end */
-  } >RAM
+  } >RAM AT> FLASH
 
   /* Uninitialized data section */
   . = ALIGN(4);
@@ -155,33 +163,35 @@ SECTIONS
     __bss_end__ = _ebss;
   } >RAM
 
-  /* User_heap_stack section, used to check that there is enough RAM left */
-  ._user_heap_stack :
+  /* same section names as on H7 */
+  .sram12 (NOLOAD) :
   {
     . = ALIGN(4);
-    PROVIDE ( end = . );
-    PROVIDE ( _end = . );
+    *(.sram12*)
+    . = ALIGN(4);
+    ram_hi_start = .;
+  } >RAM_HI
+
+  .can_queues (NOLOAD) :
+  {
+    . = ALIGN(4);
+    *(.axisram*)
+    *(.itcmram*)
+  } >RAM_HI
+
+  ._stack (NOLOAD) :
+  {
     . = ALIGN(512);
     stack_guard = .;
     . = . + 512;
     stack_guard_end = .;
-    . = . + _Min_Heap_Size;
     . = . + _Min_Stack_Size;
-    . = ALIGN(4);
-  } >RAM
+  } >RAM_HI
 
-  /* MEMORY_bank1 section, code must be located here explicitly            */
-  /* Example: extern int foo(void) __attribute__ ((section (".mb1text"))); */
-  .memory_b1_text :
-  {
-    *(.mb1text)        /* .mb1text sections (code) */
-    *(.mb1text*)       /* .mb1text* sections (code)  */
-    *(.mb1rodata)      /* read-only data (constants) */
-    *(.mb1rodata*)
-  } >MEMORY_B1
+  ASSERT(DEFINED(safety_a) ? (safety_a >= safety_start && safety_a < (safety_start + 2048)) : !DEFINED(safety_tx_hook), "safety_a not in the MPU region")
+  ASSERT(DEFINED(safety_b) ? (safety_b >= safety_start && safety_b < (safety_start + 2048)) : !DEFINED(safety_tx_hook), "safety_b not in the MPU region")
+  ASSERT(DEFINED(current_copy) ? (current_copy >= safety_start && current_copy < (safety_start + 2048)) : !DEFINED(safety_tx_hook), "current_copy not in the MPU region")
+  ASSERT(DEFINED(safety_redundancy_fault) ? (safety_redundancy_fault >= safety_start && safety_redundancy_fault < (safety_start + 2048)) : !DEFINED(safety_tx_hook), "safety_redundancy_fault not in the MPU region")
 
   .ARM.attributes 0 : { *(.ARM.attributes) }
 }
-
-/* Common bootstub uses the same application base symbol on F4 and H7. */
-app_start = _app_start;

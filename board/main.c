@@ -26,9 +26,7 @@
 
 #include "board/can_comms.h"
 #include "board/main_comms.h"
-#ifdef STM32H7
 #include "board/drivers/self_test.h"
-#endif
 
 // ****************************** safety mode ******************************
 
@@ -130,10 +128,12 @@ static void tick_handler(void) {
 
     heartbeat_tick_counter += 1U;
 
+#ifdef STM32H7
     // start the siren early on power loss while engaged
     if ((safety.heartbeat_engaged || safety.heartbeat_engaged_mads) && (heartbeat_tick_counter > 2U) && (current_board->read_voltage_mV() < 6000U)) {
       siren_countdown = 3U;
     }
+#endif
 
     // siren
     current_board->set_siren((loop_counter & 1U) && (siren_enabled || (siren_countdown > 0U)));
@@ -142,9 +142,7 @@ static void tick_handler(void) {
     fan_tick();
     harness_tick();
     simple_watchdog_kick();
-#ifdef STM32H7
     sound_tick();
-#endif
 
     if (relay_malfunction_prev != safety.relay_malfunction) {
       if (safety.relay_malfunction) {
@@ -245,14 +243,10 @@ static void tick_handler(void) {
 
       // check registers
       check_registers();
-#ifdef STM32H7
       clock_check();
-#endif
       interrupt_timer_check();
       nvic_check();
-#ifdef STM32H7
       check_option_bytes();
-#endif
 
       // set ignition_can to false after 2s of no CAN seen
       if (ignition_can_cnt > 2U) {
@@ -273,9 +267,7 @@ static void tick_handler(void) {
       mpu_check();
     }
 
-#ifdef STM32H7
     self_test_tick();
-#endif
 
     loop_counter++;
     loop_counter %= 8U;
@@ -298,18 +290,14 @@ int main(void) {
   // init early devices
   clock_init();
   peripherals_init();
-#ifdef STM32H7
   clock_check_init();
-#endif
   detect_board_type();
   led_init();
   // red+green leds enabled until succesful USB/SPI init, as a debug indicator
   led_set(LED_RED, true);
   led_set(LED_GREEN, true);
   adc_init(ADC1);
-#ifdef STM32H7
   dts_init();
-#endif
 
   // print hello
   print("\n\n\n************************ MAIN START ************************\n");
@@ -349,9 +337,7 @@ int main(void) {
   interrupts[TICK_TIMER_IRQ].min_call_rate = 4U;
   tick_timer_init();
 
-#ifdef STM32H7
   self_test_init();
-#endif
 
   // enable USB (right before interrupts or enum can fail!)
   usb_init();
@@ -397,9 +383,7 @@ int main(void) {
     #endif
     if (!power_save_enabled) {
       // ADC_SM_3, takes milliseconds so not in an interrupt
-#ifdef STM32H7
       adc_check(current_board->avdd_mV);
-#endif
 
       // useful for debugging, fade breaks = panda is overloaded
       for (uint32_t fade = 0U; fade < MAX_LED_FADE; fade += 1U) {

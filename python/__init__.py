@@ -155,6 +155,8 @@ class Panda:
 
   H7_DEVICES = [HW_TYPE_RED_PANDA, HW_TYPE_TRES, HW_TYPE_CUATRO, HW_TYPE_BODY]
   SUPPORTED_DEVICES = [HW_TYPE_DOS, *H7_DEVICES]
+  F4_DEVICES = [HW_TYPE_DOS]
+  NO_HW_TYPE_ENDPOINT = b"\xff\x00\xc1\x3e\xde\xad\xd0\x0d"
 
   INTERNAL_DEVICES = (HW_TYPE_DOS, HW_TYPE_TRES, HW_TYPE_CUATRO)
 
@@ -233,6 +235,7 @@ class Panda:
     self._serial = serial
     self._connect_serial = serial
     self._handle_open = True
+    self._mcu_type = self.get_mcu_type()
     self.health_version, self.can_version = self.get_packets_versions()
     logger.debug("connected")
 
@@ -635,11 +638,16 @@ class Panda:
     return bytes(part_1 + part_2)
 
   def get_type(self):
-    return self._handle.controlRead(Panda.REQUEST_IN, 0xc1, 0, 0, 0x40)
+    ret = self._handle.controlRead(Panda.REQUEST_IN, 0xc1, 0, 0, 0x40)
+
+    # the first C3 bootstubs don't have this endpoint, slightly newer ones have the type in bcdDevice, 0x2300 is the old constant
+    if self.bootstub and ret.startswith(self.NO_HW_TYPE_ENDPOINT) and (bcd := self._handle.get_bcd_device()) != 0x2300:
+      ret = bytes([bcd >> 8])
+    return ret
 
   def get_mcu_type(self) -> McuType:
     hw_type = self.get_type()
-    if hw_type == self.HW_TYPE_DOS:
+    if hw_type == self.HW_TYPE_DOS or (self.bootstub and hw_type.startswith(self.NO_HW_TYPE_ENDPOINT)):
       return McuType.F4
     if hw_type in self.H7_DEVICES:
       return McuType.H7
@@ -671,7 +679,7 @@ class Panda:
     return self._serial
 
   def get_dfu_serial(self):
-    return PandaDFU.st_serial_to_dfu_serial(self._serial, self.get_mcu_type())
+    return PandaDFU.st_serial_to_dfu_serial(self._serial, self._mcu_type)
 
   def get_uid(self):
     """

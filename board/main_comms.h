@@ -39,11 +39,7 @@ static int get_health_pkt(void *dat) {
   health->safety_param_pkt = safety_setup.current_safety_param;
   health->alternative_experience_pkt = safety_setup.alternative_experience;
 
-#ifdef STM32H7
   health->spi_error_count_pkt = spi_error_count;
-#else
-  health->spi_error_count_pkt = 0U;
-#endif
 
   health->fault_status_pkt = fault_status;
   health->faults_pkt = faults;
@@ -56,15 +52,10 @@ static int get_health_pkt(void *dat) {
   health->sbu1_voltage_mV = harness.sbu1_voltage_mV;
   health->sbu2_voltage_mV = harness.sbu2_voltage_mV;
 
-#ifdef STM32H7
   health->sound_output_level_pkt = sound_output_level;
 
   float temperature_encoded = (CLAMP(dts_get_temperature(), -40.0f, 214.5f) + 40.0f) + 0.5f;
   health->temperature_pkt = (uint8_t)temperature_encoded;
-#else
-  health->sound_output_level_pkt = 0U;
-  health->temperature_pkt = 0U;
-#endif
 
   mpu_safety_open();
   bool lateral_ready = landrover_get_lateral_ready();
@@ -361,9 +352,7 @@ int comms_control_handler(ControlPacket_t *req, uint8_t *resp) {
       break;
     // **** 0xed: inject self-test failure, for testing
     case 0xed:
-#ifdef STM32H7
       self_test_inject((uint8_t)req->param1);
-#endif
       break;
     // **** 0xef: break an interrupt or the clock check, for testing
     case 0xef:
@@ -375,8 +364,10 @@ int comms_control_handler(ControlPacket_t *req, uint8_t *resp) {
         // the tick handler runs without its flag
         NVIC_SetPendingIRQ(TICK_TIMER_IRQ);
       } else if (req->param1 == 3U) {
-        // halves the counts per LSI capture
-#ifdef STM32H7
+        // Reduce the counts per LSI capture (official per-MCU timer).
+#ifdef STM32F4
+        register_set(&(TIM5->PSC), 3U, 0xFFFFU);
+#else
         register_set(&(TIM16->PSC), 1U, 0xFFFFU);
 #endif
       } else if (req->param1 == 4U) {
@@ -404,7 +395,9 @@ int comms_control_handler(ControlPacket_t *req, uint8_t *resp) {
       } else if (req->param1 == 1U) {
         register_set(&(INTERRUPT_TIMER->PSC), (INTERRUPT_TIMER->PSC * 23U) / 20U, 0xFFFFU);
       } else if (req->param1 == 2U) {
-#ifdef STM32H7
+#ifdef STM32F4
+        ADC->CCR &= ~ADC_CCR_TSVREFE;
+#else
         ADC3_COMMON->CCR &= ~ADC_CCR_VREFEN;
 #endif
       } else if (req->param1 == 3U) {

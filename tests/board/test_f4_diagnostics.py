@@ -32,7 +32,7 @@ def test_production_board_checks(native, variant, case):
 
 
 def test_board_capabilities_are_explicit():
-  for board, enabled in [("dos", False), ("red", True), ("tres", True), ("cuatro", True)]:
+  for board, enabled in [("dos", True), ("red", True), ("tres", True), ("cuatro", True)]:
     source = (ROOT / "board/boards" / f"{board}.h").read_text()
     match = re.search(r"\.has_relay_readback\s*=\s*(true|false)", source)
     assert match and (match[1] == "true") == enabled

@@ -21,7 +21,6 @@ static void dos_enable_can_transceiver(uint8_t transceiver, bool enabled) {
       set_gpio_output(GPIOB, 10, !enabled);
       break;
     default:
-      print("Invalid CAN transceiver ("); puth(transceiver); print("): enabling failed\n");
       break;
   }
 }
@@ -57,7 +56,6 @@ static void dos_set_can_mode(uint8_t mode) {
       }
       break;
     default:
-      print("Tried to set unsupported CAN mode: "); puth(mode); print("\n");
       break;
   }
 }
@@ -66,8 +64,28 @@ static void dos_set_ir_power(uint8_t percentage){
   pwm_set(TIM4, 2, percentage);
 }
 
+// called at 8Hz from fan_tick, a stalled fan only restarts after its controller is reset
 static void dos_set_fan_enabled(bool enabled){
-  set_gpio_output(GPIOA, 1, enabled);
+  const uint8_t STALL_THRESHOLD_MIN = 3U; // seconds
+  const uint8_t STALL_THRESHOLD_MAX = 8U;
+  static uint8_t stall_counter = 0U;
+  static uint8_t stall_threshold = STALL_THRESHOLD_MIN;
+
+  bool stalled = false;
+  if (fan_state.power == 0U) {
+    stall_counter = 0U;
+    stall_threshold = STALL_THRESHOLD_MIN;
+  } else if (fan_state.rpm > 0U) {
+    stall_counter = 0U;
+  } else {
+    stall_counter += 1U;
+    if (stall_counter > (stall_threshold * 8U)) {
+      stalled = true;
+      stall_counter = 0U;
+      stall_threshold = MIN(stall_threshold + 2U, STALL_THRESHOLD_MAX);
+    }
+  }
+  set_gpio_output(GPIOA, 1, enabled && !stalled);
 }
 
 static void dos_set_siren(bool enabled){
@@ -125,7 +143,7 @@ board board_dos = {
   .harness_config = &dos_harness_config,
   .has_spi = false,
   .has_fan = true,
-  .has_relay_readback = false, // DOS open-drain released levels are not validated.
+  .has_relay_readback = true,
   .avdd_mV = 3300U,
   .fan_enable_cooldown_time = 3U,
   .init = dos_init,
