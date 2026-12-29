@@ -100,6 +100,9 @@ struct harness_t {
   bool relay_driven, sbu_adc_lock;
 };
 static GPIO_TypeDef gpio;
+uint32_t uptime_cnt = 7U;
+uint32_t rx_buffer_overflow = 123U;
+uint32_t microsecond_timer_get(void) { return uptime_cnt * 1000000U; }
 static harness_configuration cfg = {
   .GPIO_SBU1 = &gpio, .GPIO_SBU2 = &gpio,
   .GPIO_relay_SBU1 = &gpio, .GPIO_relay_SBU2 = &gpio,
@@ -169,6 +172,38 @@ int main(int argc, char **argv) {
     assert(faults == (test == 7 ? FAULT_OUTPUT_READBACK : 0));
 #else
     assert(!faults);
+#endif
+  } else if (test >= 11) {
+#ifdef STM32F4
+    assert(sizeof(relay_readback_snapshot_t) == 64);
+    gpio.OTYPER = gpio.ODR;
+    harness_tick();
+    assert(!(relay_readback_snapshot.flags & RELAY_READBACK_FIRST_VALID));
+    uptime_cnt++;
+    if (test == 12) gpio.IDR = gpio.ODR;  // A single mismatch is not a captured fault.
+    harness_tick();
+    if (test == 12) {
+      assert(!faults && !(relay_readback_snapshot.flags & RELAY_READBACK_FIRST_VALID));
+    } else {
+      assert(faults == FAULT_OUTPUT_READBACK);
+      assert(relay_readback_snapshot.flags & RELAY_READBACK_FIRST_VALID);
+      assert(relay_readback_snapshot.first_uptime_s == 7);
+      assert((relay_readback_snapshot.first_pin1 & 31U) == 21U);
+      uint32_t first = relay_readback_snapshot.first_pin1;
+      if (test == 13) {
+        gpio.MODER = 0;
+        harness_tick();
+        assert(!(relay_readback_snapshot.flags & RELAY_READBACK_EVALUATED));
+        assert(!relay_readback_snapshot.recoveries);
+        gpio.MODER = (1U << 20) | (1U << 22);
+      }
+      gpio.IDR = gpio.ODR; uptime_cnt++; rx_buffer_overflow++;
+      harness_tick();
+      assert((relay_readback_snapshot.flags & RELAY_READBACK_RECOVERED) && relay_readback_snapshot.recoveries == 1);
+      assert(!(relay_readback_snapshot.flags & RELAY_READBACK_MISMATCH));
+      assert(relay_readback_snapshot.first_pin1 == first && relay_readback_snapshot.first_rx_overflow == 123);
+      assert(relay_readback_snapshot.last_rx_overflow == 124 && faults == FAULT_OUTPUT_READBACK);
+    }
 #endif
   } else {
     current_board = &unsupported;

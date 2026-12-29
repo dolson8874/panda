@@ -26,7 +26,7 @@ def native(tmp_path_factory):
 
 
 @pytest.mark.parametrize("variant,case", [("nvic", case) for case in range(6)] +
-                         [(variant, case) for variant in ["f4", "h7", "h7-debug"] for case in range(11)])
+                         [(variant, case) for variant in ["f4", "h7", "h7-debug"] for case in range(11)] + [("f4", case) for case in (11, 12, 13)])
 def test_production_board_checks(native, variant, case):
   subprocess.run([str(native[variant]), str(case)], check=True, capture_output=True, text=True)
 

@@ -80,6 +80,7 @@ static void __attribute__((noinline)) stack_guard_hit(void) {
 #endif
 
 #include "board/can_irq_snapshot.h"
+#include "board/relay_readback_snapshot.h"
 
 int comms_control_handler(ControlPacket_t *req, uint8_t *resp) {
   unsigned int resp_len = 0;
@@ -139,6 +140,14 @@ int comms_control_handler(ControlPacket_t *req, uint8_t *resp) {
         resp_len = sizeof(info);
       }
 #ifdef STM32F4
+      else if ((req->param1 == RELAY_READBACK_SELECTOR) && (req->param2 == 0U) &&
+               (req->length >= sizeof(relay_readback_snapshot_t))) {
+        COMPILE_TIME_ASSERT(sizeof(relay_readback_snapshot_t) == 64U);
+        ENTER_CRITICAL();
+        (void)memcpy(resp, &relay_readback_snapshot, sizeof(relay_readback_snapshot_t));
+        EXIT_CRITICAL();
+        resp_len = sizeof(relay_readback_snapshot_t);
+      }
       else if ((req->param1 < CAN_IRQ_SNAPSHOT_COUNT) && (req->param2 == 0U) &&
                (req->length >= sizeof(can_irq_snapshot_t))) {
         ENTER_CRITICAL();

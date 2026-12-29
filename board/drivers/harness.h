@@ -5,6 +5,66 @@
 
 struct harness_t harness;
 
+#if defined(STM32F4) && !defined(BOOTSTUB)
+#include "board/relay_readback_snapshot.h"
+extern uint32_t uptime_cnt;
+static relay_readback_snapshot_t relay_readback_snapshot;
+static bool relay_readback_waiting_recovery;
+
+static uint32_t relay_pin_diagnostic(const GPIO_TypeDef *gpio, uint8_t pin) {
+  return ((gpio->MODER >> (pin * 2U)) & 3U) |
+         (((gpio->ODR >> pin) & 1U) << 2U) |
+         (((gpio->IDR >> pin) & 1U) << 3U) |
+         (((gpio->OTYPER >> pin) & 1U) << 4U) |
+         (((gpio->PUPDR >> (pin * 2U)) & 3U) << 5U) | ((uint32_t)pin << 8U);
+}
+
+static void relay_readback_observe(bool mismatch, uint32_t consecutive) {
+  const harness_configuration *cfg = current_board->harness_config;
+  const uint32_t pin1 = relay_pin_diagnostic(cfg->GPIO_relay_SBU1, cfg->pin_relay_SBU1);
+  const uint32_t pin2 = relay_pin_diagnostic(cfg->GPIO_relay_SBU2, cfg->pin_relay_SBU2);
+  const bool evaluated = current_board->has_relay_readback &&
+                         ((pin1 & 3U) == MODE_OUTPUT) && ((pin2 & 3U) == MODE_OUTPUT);
+  const uint32_t context = (uint32_t)harness.status | ((uint32_t)harness.relay_driven << 2U) |
+                           ((uint32_t)harness.sbu_adc_lock << 3U);
+  const uint32_t timer = microsecond_timer_get();
+  ENTER_CRITICAL();
+  relay_readback_snapshot.magic = RELAY_READBACK_MAGIC;
+  relay_readback_snapshot.version = 1U;
+  relay_readback_snapshot.size = sizeof(relay_readback_snapshot_t);
+  if (((relay_readback_snapshot.flags & RELAY_READBACK_FIRST_VALID) == 0U) && mismatch && (consecutive == 1U)) {
+    // Tentative first tick; replace after a transient, freeze on two mismatches.
+    relay_readback_snapshot.first_uptime_s = uptime_cnt;
+    relay_readback_snapshot.first_timer_us = timer;
+    relay_readback_snapshot.first_pin1 = pin1;
+    relay_readback_snapshot.first_pin2 = pin2;
+    relay_readback_snapshot.first_context = context;
+    relay_readback_snapshot.first_rx_overflow = rx_buffer_overflow;
+  }
+  if (mismatch && (consecutive >= 2U)) {
+    relay_readback_snapshot.flags |= RELAY_READBACK_FIRST_VALID;
+    relay_readback_waiting_recovery = true;
+  }
+  if (relay_readback_waiting_recovery && evaluated && !mismatch) {
+    if (relay_readback_snapshot.recoveries != UINT32_MAX) relay_readback_snapshot.recoveries++;
+    relay_readback_snapshot.flags |= RELAY_READBACK_RECOVERED;
+    relay_readback_waiting_recovery = false;
+  }
+  relay_readback_snapshot.flags = (relay_readback_snapshot.flags & (RELAY_READBACK_FIRST_VALID | RELAY_READBACK_RECOVERED)) |
+    (mismatch ? RELAY_READBACK_MISMATCH : 0U) | (evaluated ? RELAY_READBACK_EVALUATED : 0U);
+  relay_readback_snapshot.harness_status = harness.status;
+  relay_readback_snapshot.last_uptime_s = uptime_cnt;
+  relay_readback_snapshot.last_timer_us = timer;
+  relay_readback_snapshot.consecutive = consecutive;
+  relay_readback_snapshot.last_pin1 = pin1;
+  relay_readback_snapshot.last_pin2 = pin2;
+  relay_readback_snapshot.last_context = context;
+  relay_readback_snapshot.last_rx_overflow = rx_buffer_overflow;
+  EXIT_CRITICAL();
+}
+#endif
+
+
 #ifdef ALLOW_DEBUG
 bool relay_readback_inject = false;
 uint16_t harness_adc2_offset_mV = 0U;
@@ -142,11 +202,17 @@ void harness_tick(void) {
     mismatch = mismatch || relay_readback_inject;
     #endif
     relay_mismatches = mismatch ? (relay_mismatches + 1U) : 0U;
+#if defined(STM32F4) && !defined(BOOTSTUB)
+    relay_readback_observe(mismatch, relay_mismatches);
+#endif
     if (relay_mismatches >= 2U) {
       fault_occurred(FAULT_OUTPUT_READBACK);
     }
   } else {
     relay_mismatches = 0U;
+#if defined(STM32F4) && !defined(BOOTSTUB)
+    relay_readback_observe(false, 0U);
+#endif
   }
 }
 

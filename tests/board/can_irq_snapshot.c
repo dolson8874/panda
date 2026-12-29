@@ -6,6 +6,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include "board/can_irq_snapshot.h"
+#include "board/relay_readback_snapshot.h"
+#ifdef STM32F4
+static relay_readback_snapshot_t relay_readback_snapshot;
+#endif
 #define PANDA_CAN_CNT 3U
 #define HARNESS_STATUS_FLIPPED 1U
 #define ENTER_CRITICAL() do {} while(0)
@@ -99,10 +103,26 @@ int main(int argc,char**argv) {
   request.param1=4;request.param2=1;assert(read_control(&request,output)==0);
  } else if(test==6) {
   for(unsigned size=0;size<8;size++){request.length=size;assert(read_control(&request,output)==0);}
+ } else if(test>=7 && test<=9) {
+  relay_readback_snapshot.magic=RELAY_READBACK_MAGIC;
+  relay_readback_snapshot.version=1;relay_readback_snapshot.size=64;
+  relay_readback_snapshot.flags=RELAY_READBACK_FIRST_VALID;
+  relay_readback_snapshot.first_uptime_s=7;
+  relay_readback_snapshot_t before=relay_readback_snapshot;
+  request=(ControlPacket_t){.request=CAN_IRQ_SNAPSHOT_REQUEST,.param1=RELAY_READBACK_SELECTOR,.length=64};
+  if(test==8) request.length=63;
+  if(test==9) request.param2=1;
+  memset(output,0xcc,sizeof(output));
+  int n=read_control(&request,output);
+  assert(n==(test==7?64:0) && output[64]==0xcc);
+  if(test==7) assert(memcmp(output,&before,64)==0);
+  else for(unsigned i=0;i<65;i++)assert(output[i]==0xcc);
+  assert(memcmp(&before,&relay_readback_snapshot,64)==0);
  } else {assert(false);}
 #else
  assert(info.supported==0 && info.capacity==0);
  request=(ControlPacket_t){.request=CAN_IRQ_SNAPSHOT_REQUEST,.param1=4,.length=64};assert(read_control(&request,output)==0);
+ request.param1=RELAY_READBACK_SELECTOR;assert(read_control(&request,output)==0);
  (void)test;
 #endif
  return 0;
