@@ -12,6 +12,12 @@
 #define CAN_IRQ_SNAPSHOT_POWER_SAVE 2U
 #define CAN_IRQ_SNAPSHOT_FLIPPED 4U
 
+// Optional text replay over the existing debug reader, not a new USB ABI.
+#define CAN_IRQ_DEBUG_LINE_BYTES 512U
+#define CAN_IRQ_DEBUG_PASSES 2U
+#define CAN_IRQ_DEBUG_REPEAT_S 2U
+#define CAN_IRQ_DEBUG_PREFIX "CAN IRQ snapshot replay v=1"
+
 typedef struct __attribute__((packed)) {
   uint32_t magic;
   uint8_t version;

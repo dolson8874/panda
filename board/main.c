@@ -24,6 +24,11 @@
 
 #include "board/sys/power_saving.h"
 
+#ifdef STM32F4
+#include "board/can_irq_debug_replay.h"
+static can_irq_debug_replay_t can_irq_debug_replay;
+#endif
+
 #include "board/can_comms.h"
 #include "board/main_comms.h"
 #include "board/drivers/self_test.h"
@@ -376,6 +381,11 @@ int main(void) {
 
   // LED should keep on blinking all the time
   while (true) {
+    #ifdef STM32F4
+    if (hw_type == HW_TYPE_DOS) {
+      can_irq_debug_prepare(&can_irq_debug_replay, can_irq_snapshots, uptime_cnt);
+    }
+    #endif
     #if defined(ALLOW_DEBUG) && defined(STM32H7)
     if (stop_mode_requested) {
       enter_stop_mode();

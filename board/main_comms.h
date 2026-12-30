@@ -82,6 +82,41 @@ static void __attribute__((noinline)) stack_guard_hit(void) {
 #include "board/can_irq_snapshot.h"
 #include "board/relay_readback_snapshot.h"
 
+// Existing B6 owner only. Finish an ordinary line before inserting a prepared
+// record; once started, return its consecutive chunks without mixing UART data.
+static uint32_t read_debug_output(uint8_t *resp, uint32_t capacity, bool default_port) {
+  uint32_t count = 0U;
+  const uint32_t limit = MIN(capacity, USBPACKET_MAX_SIZE);
+#ifdef STM32F4
+  const bool replay = (hw_type == HW_TYPE_DOS) && default_port && (limit > 0U);
+  if (replay) {
+    can_irq_debug_replay.requested = true;
+    if ((can_irq_debug_replay.offset != 0U) || can_irq_debug_replay.normal_boundary) {
+      count = can_irq_debug_read(&can_irq_debug_replay, resp, limit, uptime_cnt);
+    }
+  }
+#else
+  UNUSED(default_port);
+#endif
+  if (count == 0U) {
+    while ((count < limit) && debug_get_char((char*)&resp[count])) {
+#ifdef STM32F4
+      if (replay) can_irq_debug_replay.normal_boundary = resp[count] == (uint8_t)'\n';
+#endif
+      count++;
+#ifdef STM32F4
+      if (replay && (can_irq_debug_replay.length != 0U) && can_irq_debug_replay.normal_boundary) break;
+#endif
+    }
+#ifdef STM32F4
+    if ((count == 0U) && replay) {
+      count = can_irq_debug_read(&can_irq_debug_replay, resp, limit, uptime_cnt);
+    }
+#endif
+  }
+  return count;
+}
+
 int comms_control_handler(ControlPacket_t *req, uint8_t *resp) {
   unsigned int resp_len = 0;
   uint32_t time;
@@ -120,9 +155,7 @@ int comms_control_handler(ControlPacket_t *req, uint8_t *resp) {
     #endif
     // **** 0xb6: read debug logs
     case 0xb6:
-      while ((resp_len < req->length) && (resp_len < USBPACKET_MAX_SIZE) && debug_get_char((char*)&resp[resp_len])) {
-        ++resp_len;
-      }
+      resp_len = read_debug_output(resp, req->length, (req->param1 == 0U) && (req->param2 == 0U));
       break;
     // **** 0xb7: optional retained CAN IRQ snapshot (never clears records)
     case CAN_IRQ_SNAPSHOT_REQUEST: {
