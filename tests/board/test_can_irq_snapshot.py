@@ -46,7 +46,7 @@ def binaries(tmp_path_factory):
   return result
 
 
-@pytest.mark.parametrize("name,case", [("f4", x) for x in range(10)] + [("h7", 0)])
+@pytest.mark.parametrize("name,case", [("f4", x) for x in range(12)] + [("h7", 0)])
 def test_capture_retains_first_pre_handler_state_and_optional_read_never_clears(binaries, name, case):
   run = subprocess.run([str(binaries[name]), str(case)], text=True, capture_output=True)
   assert run.returncode == 0, run.stderr

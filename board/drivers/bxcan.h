@@ -13,6 +13,8 @@ uint8_t can_irq_number[PANDA_CAN_CNT][3] = {
 };
 
 static can_irq_snapshot_t can_irq_snapshots[CAN_IRQ_SNAPSHOT_COUNT];
+static can_irq_context_t can_irq_contexts[CAN_IRQ_SNAPSHOT_COUNT];
+static volatile uint32_t can_irq_config_phase = CAN_IRQ_CONFIG_COLD;
 
 void can_irq_snapshot_capture(IRQn_Type irq, uint32_t count, uint32_t limit, uint32_t window) {
   for (uint8_t can = 0U; can < PANDA_CAN_CNT; can++) {
@@ -34,6 +36,20 @@ void can_irq_snapshot_capture(IRQn_Type irq, uint32_t count, uint32_t limit, uin
           .nvic_pending = (NVIC->ISPR[(uint32_t)irq >> 5U] >> ((uint32_t)irq & 31U)) & 1U,
           .fault = interrupts[irq].call_rate_fault, .can_number = can,
         };
+        if (hw_type == HW_TYPE_DOS) {
+          const can_irq_context_t context = {
+            .uptime_s = record.uptime_s, .timer_us = record.timer_us,
+            .btr = CANx->BTR, .mcr = CANx->MCR,
+            .safety_mode = safety_setup.current_safety_mode, .safety_param = safety_setup.current_safety_param,
+            .init_phase = can_irq_config_phase,
+            .config_flags = CAN_IRQ_CONTEXT_VALID | CAN_IRQ_CONTEXT_DOS_GPIO |
+                            (can_silent ? CAN_IRQ_CONTEXT_SILENT : 0U) |
+                            (can_loopback ? CAN_IRQ_CONTEXT_LOOPBACK : 0U),
+            .pb_moder = GPIOB->MODER, .pb_afr0 = GPIOB->AFR[0], .pb_afr1 = GPIOB->AFR[1],
+            .pb_odr = GPIOB->ODR, .pc_odr = GPIOC->ODR,
+          };
+          can_irq_contexts[index] = context;
+        }
         can_irq_snapshots[index] = record;
         can_irq_snapshots[index].flags |= CAN_IRQ_SNAPSHOT_VALID;
         EXIT_CRITICAL();

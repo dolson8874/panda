@@ -17,6 +17,19 @@
 #define CAN_IRQ_DEBUG_PASSES 2U
 #define CAN_IRQ_DEBUG_REPEAT_S 2U
 #define CAN_IRQ_DEBUG_PREFIX "CAN IRQ snapshot replay v=1"
+#define CAN_IRQ_CONTEXT_PREFIX "CAN IRQ context replay v=1"
+#define CAN_IRQ_CONTEXT_VALID 1U
+#define CAN_IRQ_CONTEXT_SILENT 2U
+#define CAN_IRQ_CONTEXT_LOOPBACK 4U
+#define CAN_IRQ_CONTEXT_DOS_GPIO 8U
+
+// set_safety_mode phases only; RETURNED is not proof of successful hardware
+// initialization. Never used to permit traffic or change safety.
+#define CAN_IRQ_CONFIG_COLD 0U
+#define CAN_IRQ_CONFIG_HOOKS 1U
+#define CAN_IRQ_CONFIG_ROUTING 2U
+#define CAN_IRQ_CONFIG_CAN_INIT 3U
+#define CAN_IRQ_CONFIG_RETURNED 4U
 
 typedef struct __attribute__((packed)) {
   uint32_t magic;
@@ -47,3 +60,21 @@ typedef struct __attribute__((packed)) {
   uint32_t fault;
   uint32_t can_number;  // hardware controller index 0..2, not a Panda wire bus
 } can_irq_snapshot_t;
+
+// Companion RAM/text record. The B7 capability and 64-byte v1 ABI stay intact.
+// GPIO values are configured register state, not an electrical measurement.
+typedef struct {
+  uint32_t uptime_s;
+  uint32_t timer_us;
+  uint32_t btr;
+  uint32_t mcr;
+  uint32_t safety_mode;
+  uint32_t safety_param;
+  uint32_t init_phase;
+  uint32_t config_flags;
+  uint32_t pb_moder;
+  uint32_t pb_afr0;
+  uint32_t pb_afr1;
+  uint32_t pb_odr;
+  uint32_t pc_odr;
+} can_irq_context_t;

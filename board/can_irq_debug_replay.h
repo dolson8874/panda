@@ -2,13 +2,14 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stddef.h>
 #include "board/can_irq_snapshot.h"
 
 // Prepared in the main loop, copied by the existing B6 USB reader. Neither
 // formatting nor UART printing is added to the CAN IRQ capture/handler.
 
 typedef struct {
-  char text[CAN_IRQ_DEBUG_LINE_BYTES];
+  char text[2U * CAN_IRQ_DEBUG_LINE_BYTES];  // Two separately bounded lines.
   volatile uint16_t length;
   uint16_t offset;
   uint8_t slot;
@@ -37,7 +38,8 @@ static void can_irq_debug_hex(char *out, uint16_t *length, const char *key, uint
   }
 }
 
-static void can_irq_debug_prepare(can_irq_debug_replay_t *state, const can_irq_snapshot_t *records, uint32_t now_s) {
+static void can_irq_debug_prepare(can_irq_debug_replay_t *state, const can_irq_snapshot_t *records,
+                                  const can_irq_context_t *contexts, uint32_t now_s) {
   if (!state->requested || (state->length != 0U)) return;
   // Deliver every newly captured slot before any slot's second bounded pass.
   for (uint8_t pass = 0U; pass < CAN_IRQ_DEBUG_PASSES; pass++) {
@@ -45,8 +47,10 @@ static void can_irq_debug_prepare(can_irq_debug_replay_t *state, const can_irq_s
       if ((state->attempts[slot] != pass) ||
           ((pass != 0U) && ((now_s - state->sent_s[slot]) < CAN_IRQ_DEBUG_REPEAT_S))) continue;
       can_irq_snapshot_t r;
+      can_irq_context_t c = {0};
       ENTER_CRITICAL();
       r = records[slot];
+      if (contexts != NULL) c = contexts[slot];
       EXIT_CRITICAL();
       if ((r.magic != CAN_IRQ_SNAPSHOT_MAGIC) || (r.version != CAN_IRQ_SNAPSHOT_VERSION) ||
           (r.size != sizeof(r)) || (r.index != slot) || ((r.flags & CAN_IRQ_SNAPSHOT_VALID) == 0U)) continue;
@@ -71,6 +75,31 @@ static void can_irq_debug_prepare(can_irq_debug_replay_t *state, const can_irq_s
       can_irq_debug_hex(state->text, &length, "can_number", r.can_number);
       if (length >= CAN_IRQ_DEBUG_LINE_BYTES) return;
       can_irq_debug_text(state->text, &length, "\n");
+      if (((c.config_flags & CAN_IRQ_CONTEXT_VALID) != 0U) &&
+          (c.uptime_s == r.uptime_s) && (c.timer_us == r.timer_us)) {
+        uint16_t context_length = 0U;
+        char *text = &state->text[length];
+        can_irq_debug_text(text, &context_length, CAN_IRQ_CONTEXT_PREFIX);
+        can_irq_debug_hex(text, &context_length, "slot", slot);
+        can_irq_debug_hex(text, &context_length, "pass", pass + 1U);
+        can_irq_debug_hex(text, &context_length, "irq", r.irq);
+        can_irq_debug_hex(text, &context_length, "uptime_s", c.uptime_s);
+        can_irq_debug_hex(text, &context_length, "timer_us", c.timer_us);
+        can_irq_debug_hex(text, &context_length, "btr", c.btr);
+        can_irq_debug_hex(text, &context_length, "mcr", c.mcr);
+        can_irq_debug_hex(text, &context_length, "safety_mode", c.safety_mode);
+        can_irq_debug_hex(text, &context_length, "safety_param", c.safety_param);
+        can_irq_debug_hex(text, &context_length, "init_phase", c.init_phase);
+        can_irq_debug_hex(text, &context_length, "config_flags", c.config_flags);
+        can_irq_debug_hex(text, &context_length, "pb_moder", c.pb_moder);
+        can_irq_debug_hex(text, &context_length, "pb_afr0", c.pb_afr0);
+        can_irq_debug_hex(text, &context_length, "pb_afr1", c.pb_afr1);
+        can_irq_debug_hex(text, &context_length, "pb_odr", c.pb_odr);
+        can_irq_debug_hex(text, &context_length, "pc_odr", c.pc_odr);
+        if (context_length >= CAN_IRQ_DEBUG_LINE_BYTES) return;
+        can_irq_debug_text(text, &context_length, "\n");
+        length += context_length;
+      }
       // The ISR sees a complete immutable buffer only after this publication.
       ENTER_CRITICAL();
       state->slot = slot;

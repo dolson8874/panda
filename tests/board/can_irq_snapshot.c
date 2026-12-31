@@ -19,8 +19,16 @@ typedef int IRQn_Type;
 enum {CAN1_TX_IRQn=19,CAN1_RX0_IRQn=20,CAN1_SCE_IRQn=22,
       CAN2_TX_IRQn=63,CAN2_RX0_IRQn=64,CAN2_SCE_IRQn=66,
       CAN3_TX_IRQn=74,CAN3_RX0_IRQn=75,CAN3_SCE_IRQn=77};
-typedef struct {uint32_t IER,RF0R,MSR,ESR;} CAN_TypeDef;
+typedef struct {uint32_t IER,RF0R,MSR,ESR,BTR,MCR;} CAN_TypeDef;
 static CAN_TypeDef hardware[3];
+#define HW_TYPE_DOS 6U
+static uint8_t hw_type=HW_TYPE_DOS;
+static bool can_silent=true, can_loopback=false;
+static struct {uint16_t current_safety_mode,current_safety_param;} safety_setup;
+static struct {uint32_t MODER,AFR[2],ODR;} gpio_b,gpio_c;
+#define GPIOB (&gpio_b)
+#define GPIOC (&gpio_c)
+
 #define CAN1 (&hardware[0])
 #define CAN2 (&hardware[1])
 #define CAN3 (&hardware[2])
@@ -118,6 +126,25 @@ int main(int argc,char**argv) {
   if(test==7) assert(memcmp(output,&before,64)==0);
   else for(unsigned i=0;i<65;i++)assert(output[i]==0xcc);
   assert(memcmp(&before,&relay_readback_snapshot,64)==0);
+ } else if(test==10 || test==11) {
+  hw_type=test==10?HW_TYPE_DOS:0;
+  hardware[1]=(CAN_TypeDef){.BTR=0x81080004,.MCR=0x40,.IER=0x8f0f};
+  safety_setup.current_safety_mode=0; safety_setup.current_safety_param=7;
+  can_irq_config_phase=CAN_IRQ_CONFIG_CAN_INIT;
+  gpio_b.MODER=0x2800;gpio_b.AFR[0]=0x9900000;gpio_b.AFR[1]=0x990000;
+  gpio_b.ODR=0x400;gpio_c.ODR=0x2000;
+  can_irq_snapshot_capture(66,12001,12000,0);
+  can_irq_context_t c=can_irq_contexts[5];
+  assert(read_slot(5).flags!=0);
+  if(test==10) {
+   assert(c.btr==0x81080004 && c.mcr==0x40 && c.safety_mode==0 && c.safety_param==7);
+   assert(c.config_flags==11 && c.init_phase==CAN_IRQ_CONFIG_CAN_INIT);
+   assert(c.timer_us==read_slot(5).timer_us && c.uptime_s==1234);
+   assert(c.pb_moder==0x2800 && c.pb_afr0==0x9900000 && c.pb_afr1==0x990000 && c.pb_odr==0x400 && c.pc_odr==0x2000);
+   hardware[1].BTR=0;can_silent=false;gpio_c.ODR=0;can_irq_config_phase=CAN_IRQ_CONFIG_RETURNED;
+   can_irq_snapshot_capture(66,13000,12000,1);
+   assert(memcmp(&c,&can_irq_contexts[5],sizeof(c))==0);
+  } else assert(c.config_flags==0);
  } else {assert(false);}
 #else
  assert(info.supported==0 && info.capacity==0);

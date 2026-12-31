@@ -37,6 +37,9 @@ static can_irq_debug_replay_t can_irq_debug_replay;
 
 // this is the only way to leave silent mode
 void set_safety_mode(uint16_t mode, uint16_t param) {
+#ifdef STM32F4
+  can_irq_config_phase = CAN_IRQ_CONFIG_HOOKS;
+#endif
   uint16_t mode_copy = mode;
   if ((faults & PERMANENT_FAULTS) != 0U) {
     mode_copy = SAFETY_SILENT;
@@ -54,6 +57,9 @@ void set_safety_mode(uint16_t mode, uint16_t param) {
   safety_tx_blocked = 0;
   safety_rx_invalid = 0;
 
+#ifdef STM32F4
+  can_irq_config_phase = CAN_IRQ_CONFIG_ROUTING;
+#endif
   switch (mode_copy) {
     case SAFETY_SILENT:
       set_intercept_relay(false, false);
@@ -88,7 +94,13 @@ void set_safety_mode(uint16_t mode, uint16_t param) {
       can_silent = false;
       break;
   }
+#ifdef STM32F4
+  can_irq_config_phase = CAN_IRQ_CONFIG_CAN_INIT;
+#endif
   can_init_all();
+#ifdef STM32F4
+  can_irq_config_phase = CAN_IRQ_CONFIG_RETURNED;
+#endif
 }
 
 // SILENT clears controls_allowed and opens the relay
@@ -383,7 +395,7 @@ int main(void) {
   while (true) {
     #ifdef STM32F4
     if (hw_type == HW_TYPE_DOS) {
-      can_irq_debug_prepare(&can_irq_debug_replay, can_irq_snapshots, uptime_cnt);
+      can_irq_debug_prepare(&can_irq_debug_replay, can_irq_snapshots, can_irq_contexts, uptime_cnt);
     }
     #endif
     #if defined(ALLOW_DEBUG) && defined(STM32H7)

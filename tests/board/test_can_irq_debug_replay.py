@@ -29,7 +29,7 @@ def replay_binaries(tmp_path_factory):
   return result
 
 
-@pytest.mark.parametrize('name,case', [('f4', x) for x in range(11)] + [('h7', 0)])
+@pytest.mark.parametrize('name,case', [('f4', x) for x in range(15)] + [('h7', 0)])
 def test_late_host_bounded_replay_partial_interleave_and_reset(replay_binaries, name, case):
   r = subprocess.run([str(replay_binaries[name]), str(case)], capture_output=True, text=True)
   assert r.returncode == 0, r.stderr
