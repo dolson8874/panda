@@ -26,6 +26,9 @@
 
 #ifdef STM32F4
 #include "board/can_irq_debug_replay.h"
+#ifdef CAN_SERVICE_DIAGNOSTICS
+#include "board/can_service_debug_replay.h"
+#endif
 static can_irq_debug_replay_t can_irq_debug_replay;
 #endif
 
@@ -183,6 +186,9 @@ static void tick_handler(void) {
 
     // decimated to 1Hz
     if (loop_counter == 0U) {
+#ifdef CAN_SERVICE_DIAGNOSTICS
+      const uint32_t service_tick_start = can_service_diagnostics.enabled ? microsecond_timer_get() : 0U;
+#endif
       static timer_check_t tick_timer_check = {0};
       uint32_t tick_dt = 0U;
       if (timer_check(&tick_timer_check, &tick_dt)) {
@@ -282,6 +288,11 @@ static void tick_handler(void) {
         fault_occurred(FAULT_SAFETY_REDUNDANCY);
       }
       mpu_check();
+#ifdef CAN_SERVICE_DIAGNOSTICS
+      if (can_service_diagnostics.enabled) {
+        can_service_diagnostics.tick = can_service_span((uint32_t)TICK_TIMER_IRQ, service_tick_start, microsecond_timer_get());
+      }
+#endif
     }
 
     self_test_tick();
@@ -332,6 +343,9 @@ int main(void) {
   enable_fpu();
 
   microsecond_timer_init();
+#ifdef CAN_SERVICE_DIAGNOSTICS
+  can_service_diagnostics.enabled = (hw_type == HW_TYPE_DOS);
+#endif
 
   current_board->set_siren(false);
   if (current_board->has_fan) {
@@ -396,6 +410,9 @@ int main(void) {
     #ifdef STM32F4
     if (hw_type == HW_TYPE_DOS) {
       can_irq_debug_prepare(&can_irq_debug_replay, can_irq_snapshots, can_irq_contexts, uptime_cnt);
+#ifdef CAN_SERVICE_DIAGNOSTICS
+      can_service_debug_prepare(&can_irq_debug_replay, &can_service_diagnostics, uptime_cnt);
+#endif
     }
     #endif
     #if defined(ALLOW_DEBUG) && defined(STM32H7)

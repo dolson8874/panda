@@ -1,6 +1,16 @@
 #ifndef BOARD_SYS_SYS_H
 #define BOARD_SYS_SYS_H
 
+#ifdef CAN_SERVICE_DIAGNOSTICS
+void can_service_critical_enter(void);
+void can_service_critical_exit(void);
+#define CAN_SERVICE_CRITICAL_ENTER() can_service_critical_enter();
+#define CAN_SERVICE_CRITICAL_EXIT() can_service_critical_exit();
+#else
+#define CAN_SERVICE_CRITICAL_ENTER()
+#define CAN_SERVICE_CRITICAL_EXIT()
+#endif
+
 // ******************** critical ********************
 
 void enable_interrupts(void);
@@ -11,11 +21,13 @@ extern uint8_t global_critical_depth;
 #ifndef ENTER_CRITICAL
 #define ENTER_CRITICAL()                                      \
   __disable_irq();                                            \
+  CAN_SERVICE_CRITICAL_ENTER()                                \
   global_critical_depth += 1U;
 #endif
 
 #ifndef EXIT_CRITICAL
 #define EXIT_CRITICAL()                                       \
+  CAN_SERVICE_CRITICAL_EXIT()                                 \
   global_critical_depth -= 1U;                                \
   if ((global_critical_depth == 0U) && interrupts_enabled) {  \
     __enable_irq();                                           \

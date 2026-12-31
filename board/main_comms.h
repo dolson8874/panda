@@ -9,7 +9,6 @@ void set_safety_mode(uint16_t mode, uint16_t param);
 #ifdef ALLOW_DEBUG
 void self_test_inject(uint8_t test);
 #endif
-bool is_car_safety_mode(uint16_t mode);
 
 static int get_health_pkt(void *dat) {
   COMPILE_TIME_ASSERT(sizeof(struct health_t) <= USBPACKET_MAX_SIZE);

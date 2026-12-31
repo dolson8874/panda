@@ -5,6 +5,13 @@
 #include <stddef.h>
 #include "board/can_irq_snapshot.h"
 
+#ifdef CAN_SERVICE_DIAGNOSTICS
+#include "board/can_service_diagnostics.h"
+#define CAN_IRQ_DEBUG_SLOTS (CAN_IRQ_SNAPSHOT_COUNT + CAN_SERVICE_RECORDS)
+#else
+#define CAN_IRQ_DEBUG_SLOTS CAN_IRQ_SNAPSHOT_COUNT
+#endif
+
 // Prepared in the main loop, copied by the existing B6 USB reader. Neither
 // formatting nor UART printing is added to the CAN IRQ capture/handler.
 
@@ -13,8 +20,8 @@ typedef struct {
   volatile uint16_t length;
   uint16_t offset;
   uint8_t slot;
-  uint8_t attempts[CAN_IRQ_SNAPSHOT_COUNT];
-  uint32_t sent_s[CAN_IRQ_SNAPSHOT_COUNT];
+  uint8_t attempts[CAN_IRQ_DEBUG_SLOTS];
+  uint32_t sent_s[CAN_IRQ_DEBUG_SLOTS];
   volatile bool requested;
   bool normal_boundary;
 } can_irq_debug_replay_t;

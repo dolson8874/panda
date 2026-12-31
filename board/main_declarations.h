@@ -6,6 +6,7 @@
 // ******************** Prototypes ********************
 typedef struct board board;
 typedef struct harness_configuration harness_configuration;
+bool is_car_safety_mode(uint16_t mode);
 void pwm_init(TIM_TypeDef *TIM, uint8_t channel);
 void pwm_set(TIM_TypeDef *TIM, uint8_t channel, uint8_t percentage);
 

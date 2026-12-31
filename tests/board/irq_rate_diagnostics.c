@@ -62,6 +62,10 @@ void can_irq_snapshot_capture(IRQn_Type irq, uint32_t count, uint32_t limit, uin
   (void)irq; (void)window; assert(count > limit);
 }
 #endif
+#ifdef CAN_SERVICE_DIAGNOSTICS
+#include "board/can_service_diagnostics.h"
+static can_service_diagnostics_t can_service_diagnostics;
+#endif
 #include "interrupts_under_test.h"
 static void handler(void) { handled++; }
 static void configure(unsigned irq, uint32_t fault, uint32_t maximum) {
@@ -78,6 +82,9 @@ static unsigned occurrences(const char *needle) {
 int main(int argc, char **argv) {
   assert(argc == 2);
   unsigned test = (unsigned)strtoul(argv[1], NULL, 10);
+#ifdef CAN_SERVICE_DIAGNOSTICS
+  can_service_diagnostics.enabled = true;
+#endif
   init_interrupts(test != 5U);
   configure(64U, FAULT_INTERRUPT_RATE_CAN_2, 3U);
   if (test == 0U) {

@@ -17,6 +17,7 @@ def executables(tmp_path_factory):
   binaries = {}
   for variant, source, flags in (
     ('f4', (ROOT / 'board/drivers/interrupts.h').read_bytes(), ['-DSTM32F4', '-DEXPECT_FIRST_REPORT']),
+    ('f4-service', (ROOT / 'board/drivers/interrupts.h').read_bytes(), ['-DSTM32F4', '-DEXPECT_FIRST_REPORT', '-DCAN_SERVICE_DIAGNOSTICS']),
     ('f4-baseline', baseline, ['-DSTM32F4']),
     ('h7', (ROOT / 'board/drivers/interrupts.h').read_bytes(), ['-DSTM32H7']),
   ):

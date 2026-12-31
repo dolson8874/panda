@@ -79,12 +79,20 @@ float interrupt_load = 0.0f;
 void handle_interrupt(IRQn_Type irq_type){
   static uint8_t interrupt_depth = 0U;
   static uint32_t last_time = 0U;
+#ifdef CAN_SERVICE_DIAGNOSTICS
+  uint32_t service_start = 0U;
+#endif
   ENTER_CRITICAL();
   if (interrupt_depth == 0U) {
     uint32_t time = microsecond_timer_get();
     idle_time += get_ts_elapsed(time, last_time);
     last_time = time;
   }
+#ifdef CAN_SERVICE_DIAGNOSTICS
+  if (can_service_diagnostics.enabled) {
+    service_start = last_time;
+  }
+#endif
   interrupt_depth += 1U;
   EXIT_CRITICAL();
 
@@ -112,6 +120,9 @@ void handle_interrupt(IRQn_Type irq_type){
   interrupt_depth -= 1U;
   if (interrupt_depth == 0U) {
     uint32_t time = microsecond_timer_get();
+#ifdef CAN_SERVICE_DIAGNOSTICS
+    can_service_record_isr(&can_service_diagnostics, (uint32_t)irq_type, service_start, time);
+#endif
     busy_time += get_ts_elapsed(time, last_time);
     last_time = time;
   }

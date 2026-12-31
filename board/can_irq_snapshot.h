@@ -18,6 +18,7 @@
 #define CAN_IRQ_DEBUG_REPEAT_S 2U
 #define CAN_IRQ_DEBUG_PREFIX "CAN IRQ snapshot replay v=1"
 #define CAN_IRQ_CONTEXT_PREFIX "CAN IRQ context replay v=1"
+#define CAN_SERVICE_DEBUG_PREFIX "CAN service replay v=1"
 #define CAN_IRQ_CONTEXT_VALID 1U
 #define CAN_IRQ_CONTEXT_SILENT 2U
 #define CAN_IRQ_CONTEXT_LOOPBACK 4U

@@ -6,6 +6,7 @@
 #define CAN_INIT_TIMEOUT_MS 500U
 #define USBPACKET_MAX_SIZE 0x40U
 #if defined(STM32F4) && !defined(BOOTSTUB)
+  #define CAN_SERVICE_DIAGNOSTICS
   #define USB_CAN_OUT_PACKET_COUNT 4U
   // Six bytes per minimum frame, including a possible frame continued from the previous window.
   #define MAX_CAN_MSGS_PER_USB_BULK_TRANSFER ((USB_CAN_OUT_PACKET_COUNT * USBPACKET_MAX_SIZE + CANPACKET_HEAD_SIZE - 1U) / CANPACKET_HEAD_SIZE)
