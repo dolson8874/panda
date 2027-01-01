@@ -42,20 +42,22 @@ def binaries(tmp_path_factory):
 @pytest.mark.parametrize('enabled', [0, 1])
 @pytest.mark.parametrize('burst', [0, 1])
 @pytest.mark.parametrize('forward', [0, 1])
-def test_mailbox_copy_order_hooks_w1c_and_dos_can1_burst(binaries, bus, enabled, burst, forward):
+@pytest.mark.parametrize('flipped', [0, 1])
+def test_mailbox_copy_order_hooks_w1c_and_dos_can1_burst(binaries, bus, enabled, burst, forward, flipped):
   results = {}
   for name, binary in binaries.items():
-    r = subprocess.run([str(binary), 'rx', str(bus), str(enabled), str(burst), str(forward)], text=True, capture_output=True)
+    r = subprocess.run([str(binary), 'rx', str(bus), str(enabled), str(burst), str(forward), str(flipped)], text=True, capture_output=True)
     assert r.returncode == 0, r.stderr
     results[name] = r.stdout
-  if not (bus == 1 and enabled and burst):
+  logical_bus = 2 - bus if flipped and bus != 1 else bus
+  if not ((bus == 1 or logical_bus == 0) and enabled and burst):
     assert results['baseline'] == results['current']
   else:
     assert 'received=4 lost=0' in results['current']
     assert 'received=3 lost=1' in results['baseline']
 
 
-@pytest.mark.parametrize('case', ['sce', 'wrap', 'bounded', 'replay'])
+@pytest.mark.parametrize('case', ['sce', 'wrap', 'bounded', 'replay', 'phases', 'recent', 'sample'])
 def test_sce_before_after_and_diagnostic_limits(binaries, case):
   r = subprocess.run([str(binaries['current']), case], text=True, capture_output=True)
   assert r.returncode == 0, r.stderr

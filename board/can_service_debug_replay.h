@@ -37,6 +37,36 @@ static uint16_t can_service_debug_format(char *text, const can_service_record_t 
   return length;
 }
 
+static uint16_t can_service_debug_profile(char *text, const can_service_record_t *record, uint8_t index) {
+  uint16_t length = 0U;
+  can_irq_debug_text(text, &length, "\n" CAN_SERVICE_DEBUG_PREFIX);
+  can_irq_debug_hex(text, &length, "stage_profile", 1U);
+  can_irq_debug_hex(text, &length, "slot", index);
+  can_irq_debug_hex(text, &length, "controller", record->controller);
+  can_irq_debug_hex(text, &length, "bus", record->bus);
+  can_irq_debug_hex(text, &length, "timer_us", record->timer_us);
+  can_irq_debug_hex(text, &length, "irq", record->recent_isr.irq);
+  can_irq_debug_hex(text, &length, "us", record->recent_isr.duration_us);
+  can_irq_debug_hex(text, &length, "end", record->recent_isr.end_us);
+  can_irq_debug_hex(text, &length, "ci", record->recent_critical.irq);
+  can_irq_debug_hex(text, &length, "cu", record->recent_critical.duration_us);
+  can_irq_debug_hex(text, &length, "ce", record->recent_critical.end_us);
+  can_irq_debug_hex(text, &length, "mask", CAN_SERVICE_RX_SAMPLE_MASK);
+  can_irq_debug_hex(text, &length, "start", record->rx.start_us);
+  can_irq_debug_hex(text, &length, "last", record->rx.end_us);
+  can_irq_debug_hex(text, &length, "n", record->rx.samples);
+  can_irq_debug_hex(text, &length, "copy_max", record->rx.max_us[0]);
+  can_irq_debug_hex(text, &length, "fwd_max", record->rx.max_us[1]);
+  can_irq_debug_hex(text, &length, "safety_max", record->rx.max_us[2]);
+  can_irq_debug_hex(text, &length, "queue_max", record->rx.max_us[3]);
+  can_irq_debug_hex(text, &length, "copy_sum", record->rx.sum_us[0]);
+  can_irq_debug_hex(text, &length, "fwd_sum", record->rx.sum_us[1]);
+  can_irq_debug_hex(text, &length, "safety_sum", record->rx.sum_us[2]);
+  can_irq_debug_hex(text, &length, "queue_sum", record->rx.sum_us[3]);
+  can_irq_debug_text(text, &length, "\n");
+  return length;
+}
+
 // Share the existing prepared buffer/B6 owner. No print or format in an ISR.
 static void can_service_debug_prepare(can_irq_debug_replay_t *state, const can_service_diagnostics_t *d, uint32_t now_s) {
   if (d->enabled && state->requested && (state->length == 0U)) {
@@ -53,6 +83,9 @@ static void can_service_debug_prepare(can_irq_debug_replay_t *state, const can_s
         if (r.valid != 0U) {
           uint16_t length = can_service_debug_format(state->text, &r, index);
           if (length < CAN_IRQ_DEBUG_LINE_BYTES) {
+            const uint16_t profile_length = can_service_debug_profile(&state->text[length], &r, index);
+            if (profile_length >= CAN_IRQ_DEBUG_LINE_BYTES) continue;
+            length += profile_length;
             // Identical text on both bounded passes permits host dedup.
             ENTER_CRITICAL();
             state->slot = slot;

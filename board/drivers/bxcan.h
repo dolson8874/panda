@@ -78,10 +78,11 @@ void can_clear_send(CAN_TypeDef *CANx, uint8_t can_number) {
 }
 
 #ifdef CAN_SERVICE_DIAGNOSTICS
-static can_service_record_t can_service_sample(const CAN_TypeDef *CANx, uint32_t now) {
+static can_service_record_t can_service_sample(const CAN_TypeDef *CANx, uint32_t now, uint8_t controller) {
   can_service_record_t r = {.uptime_s = uptime_cnt, .timer_us = now,
     .safety_mode = safety_setup.current_safety_mode, .window = interrupt_timer_windows,
-    .ier = CANx->IER, .rf0r = CANx->RF0R, .msr = CANx->MSR, .esr = CANx->ESR};
+    .ier = CANx->IER, .rf0r = CANx->RF0R, .msr = CANx->MSR, .esr = CANx->ESR,
+    .controller = controller, .bus = BUS_NUM_FROM_CAN_NUM(controller)};
   can_service_context(&can_service_diagnostics, &r);
   return r;
 }
@@ -92,11 +93,11 @@ static void can_ack_rx_status(uint8_t can_number) {
   uint32_t status = CANx->RF0R & (CAN_RF0R_FOVR0 | CAN_RF0R_FULL0);
   if ((status & CAN_RF0R_FOVR0) != 0U) {
 #ifdef CAN_SERVICE_DIAGNOSTICS
-    if ((can_number == 1U) && can_service_diagnostics.enabled) {
-      const uint8_t slot = can_service_fifo_slot(&can_service_diagnostics,
+    if (((can_number == 1U) || (BUS_NUM_FROM_CAN_NUM(can_number) == 0U)) && can_service_diagnostics.enabled) {
+      const uint8_t slot = can_service_fifo_bus_slot(&can_service_diagnostics, BUS_NUM_FROM_CAN_NUM(can_number),
         is_car_safety_mode(safety_setup.current_safety_mode), uptime_cnt);
       if (slot < CAN_SERVICE_RECORDS) {
-        can_service_record_t r = can_service_sample(CANx, microsecond_timer_get());
+        can_service_record_t r = can_service_sample(CANx, microsecond_timer_get(), can_number);
         r.count = can_health[can_number].total_rx_lost_cnt + 1U;
         r.valid = 1U;
         can_service_diagnostics.records[slot] = r;
@@ -147,7 +148,7 @@ static void can_sce(uint8_t can_number) {
   const uint8_t slot = (can_number == 1U) ? can_service_sce_slot(&can_service_diagnostics,
     interrupts[can_irq_number[can_number][2]].call_counter, CAN_INTERRUPT_RATE) : CAN_SERVICE_RECORDS;
   if (slot < CAN_SERVICE_RECORDS) {
-    can_service_diagnostics.records[slot] = can_service_sample(CANIF_FROM_CAN_NUM(can_number), microsecond_timer_get());
+    can_service_diagnostics.records[slot] = can_service_sample(CANIF_FROM_CAN_NUM(can_number), microsecond_timer_get(), can_number);
     can_service_diagnostics.records[slot].count = interrupts[can_irq_number[can_number][2]].call_counter;
   }
 #endif
@@ -233,13 +234,25 @@ void can_rx(uint8_t can_number) {
   uint8_t bus_number = BUS_NUM_FROM_CAN_NUM(can_number);
   bool release_early = false;
 #ifdef CAN_SERVICE_DIAGNOSTICS
-  release_early = (hw_type == HW_TYPE_DOS) && (can_number == 1U);
+  release_early = (hw_type == HW_TYPE_DOS) && ((can_number == 1U) || (bus_number == 0U));
 #endif
 
   can_ack_rx_status(can_number);
 
   while ((CANx->RF0R & CAN_RF0R_FMP0) != 0U) {
     can_health[can_number].total_rx_cnt += 1U;
+#ifdef CAN_SERVICE_DIAGNOSTICS
+    bool sampled = false;
+    if (release_early && can_service_diagnostics.enabled) {
+      const uint32_t sequence = can_service_diagnostics.rx_sequence[can_number];
+      can_service_diagnostics.rx_sequence[can_number] = sequence + 1U;
+      sampled = (sequence & CAN_SERVICE_RX_SAMPLE_MASK) == 0U;
+    }
+    uint32_t rx_times[5] = {0};
+    if (sampled) {
+      rx_times[0] = microsecond_timer_get();
+    }
+#endif
 
     // add to my fifo
     CANPacket_t to_push = {0};
@@ -253,11 +266,16 @@ void can_rx(uint8_t can_number) {
     to_push.bus = bus_number;
     WORD_TO_BYTE_ARRAY(&to_push.data[0], CANx->sFIFOMailBox[0].RDLR);
     WORD_TO_BYTE_ARRAY(&to_push.data[4], CANx->sFIFOMailBox[0].RDHR);
-    // All mailbox words are now local. DOS CAN1 can free the hardware slot
+    // All mailbox words are now local. DOS CAN0/1 can free the hardware slot
     // before checksum/forwarding/safety/queue work; their order stays intact.
     if (release_early) {
       CANx->RF0R = CAN_RF0R_RFOM0;
     }
+#ifdef CAN_SERVICE_DIAGNOSTICS
+    if (sampled) {
+      rx_times[1] = microsecond_timer_get();
+    }
+#endif
     can_set_checksum(&to_push);
 
     // forwarding (panda only)
@@ -265,25 +283,25 @@ void can_rx(uint8_t can_number) {
     int bus_fwd_num = safety_fwd_hook(bus_number, to_push.addr);
     mpu_safety_close();
     if (bus_fwd_num >= 0) {
-      CANPacket_t to_send = {0};
-
-      to_send.fd = 0U;
-      to_send.returned = 0U;
-      to_send.rejected = 0U;
-      to_send.extended = to_push.extended; // TXRQ
-      to_send.addr = to_push.addr;
-      to_send.bus = to_push.bus;
-      to_send.data_len_code = to_push.data_len_code;
-      (void)memcpy(to_send.data, to_push.data, dlc_to_len[to_push.data_len_code]);
-      can_set_checksum(&to_send);
-
-      can_send(&to_send, bus_fwd_num, true);
+      // The canonical RX packet already has these flags and its checksum.
+      // Existing stock forwarding does not mutate it or run a host TX hook.
+      can_send(&to_push, bus_fwd_num, true);
       can_health[can_number].total_fwd_cnt += 1U;
     }
+#ifdef CAN_SERVICE_DIAGNOSTICS
+    if (sampled) {
+      rx_times[2] = microsecond_timer_get();
+    }
+#endif
 
     mpu_safety_open();
     safety_rx_invalid += safety_rx_hook(&to_push) ? 0U : 1U;
     mpu_safety_close();
+#ifdef CAN_SERVICE_DIAGNOSTICS
+    if (sampled) {
+      rx_times[3] = microsecond_timer_get();
+    }
+#endif
     ignition_can_hook(&to_push);
 
     led_set(LED_BLUE, true);
@@ -293,6 +311,12 @@ void can_rx(uint8_t can_number) {
     if (!release_early) {
       CANx->RF0R = CAN_RF0R_RFOM0;
     }
+#ifdef CAN_SERVICE_DIAGNOSTICS
+    if (sampled) {
+      rx_times[4] = microsecond_timer_get();
+      can_service_record_rx(&can_service_diagnostics, can_number, rx_times);
+    }
+#endif
   }
   // Handle FIFO-full/overrun IRQs even when no unread message remains.
   can_ack_rx_status(can_number);
